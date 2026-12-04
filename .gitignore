@@ -27,3 +27,6 @@ web-build/
 Thumbs.db
 .vscode/
 .idea/
+
+# matplotlib cache
+.mplcache/

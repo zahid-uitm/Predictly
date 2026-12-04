@@ -8,6 +8,8 @@ Mobile sales analytics and forecasting for Malaysian F&B SMEs. The full proposal
 backend/            Python (FastAPI + ML)
   app/core/         settings
   app/data/         Malaysian calendar, CSV validation, preprocessing, synthetic data
+  app/ml/           metrics, features (A-D ablation sets), baselines, backtesting
+  reports/          generated EDA + evaluation reports
   scripts/          CLI utilities (data generation, training)
   tests/            pytest suite
 mobile/             React Native / Expo app   (coming in a later step)
@@ -21,6 +23,8 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m pytest
 .venv\Scripts\python -m scripts.generate_synthetic_data   # writes data/generated/*.csv
+.venv\Scripts\python -m scripts.eda                       # EDA report -> reports/eda/
+.venv\Scripts\python -m scripts.run_baselines             # baseline validation -> reports/baselines.md
 ```
 
 ## Data notes
@@ -38,7 +42,7 @@ Dates can be `YYYY-MM-DD` or `DD/MM/YYYY`. Common aliases such as `qty`, `sku` a
 ## Build progress
 
 - [x] Step 1: Data foundation (calendar, validation, preprocessing, synthetic data, tests)
-- [ ] Step 2: EDA, feature engineering, baseline models
+- [x] Step 2: EDA, feature engineering, baselines, rolling-origin backtesting (see `backend/reports/`)
 - [ ] Step 3: XGBoost / SARIMA, rolling-origin backtesting, prediction intervals
 - [ ] Step 4: FastAPI, database, model serving, auth
 - [ ] Step 5: Expo mobile app: import + dashboard

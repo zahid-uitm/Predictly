@@ -1,0 +1,123 @@
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from '@reduxjs/toolkit/query/react';
+
+import { API_URL } from '@/lib/config';
+import { clearToken } from '@/lib/tokenStorage';
+import { signedOut } from '@/store/authSlice';
+import type {
+  Dataset,
+  ImportResponse,
+  Me,
+  Overview,
+  PickedFile,
+  Products,
+  SalesTrend,
+  TokenResponse,
+  TrainingJob,
+} from './types';
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: API_URL,
+  prepareHeaders: (headers, { getState }) => {
+    const token = (getState() as { auth: { token: string | null } }).auth.token;
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return headers;
+  },
+});
+
+/** An expired or invalid token signs the user out instead of leaving every screen in an error state. */
+const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extra) => {
+  const result = await rawBaseQuery(args, api, extra);
+  const hadToken = Boolean((api.getState() as { auth: { token: string | null } }).auth.token);
+  if (result.error?.status === 401 && hadToken) {
+    await clearToken();
+    api.dispatch(signedOut());
+    api.dispatch(predictlyApi.util.resetApiState());
+  }
+  return result;
+};
+
+function csvFormData(file: PickedFile): FormData {
+  const form = new FormData();
+  if (file.file) {
+    form.append('file', file.file, file.name); // web
+  } else {
+    // React Native's FormData accepts this { uri, name, type } shape for file parts.
+    form.append('file', { uri: file.uri, name: file.name, type: file.mimeType ?? 'text/csv' } as unknown as Blob);
+  }
+  return form;
+}
+
+export interface ImportArgs {
+  file: PickedFile;
+  preview?: boolean;
+  mode?: 'replace' | 'append';
+}
+
+export const predictlyApi = createApi({
+  reducerPath: 'api',
+  baseQuery,
+  tagTypes: ['Me', 'Sales', 'Datasets', 'Training'],
+  endpoints: (b) => ({
+    login: b.mutation<TokenResponse, { email: string; password: string }>({
+      query: ({ email, password }) => ({
+        url: '/auth/login',
+        method: 'POST',
+        // OAuth2 password form, as FastAPI's OAuth2PasswordRequestForm expects.
+        body: new URLSearchParams({ username: email, password }).toString(),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      }),
+    }),
+    register: b.mutation<TokenResponse, { email: string; password: string; business_name: string }>({
+      query: (body) => ({ url: '/auth/register', method: 'POST', body }),
+    }),
+    me: b.query<Me, void>({ query: () => '/auth/me', providesTags: ['Me'] }),
+
+    datasets: b.query<Dataset[], void>({ query: () => '/datasets', providesTags: ['Datasets'] }),
+    importDataset: b.mutation<ImportResponse, ImportArgs>({
+      query: ({ file, preview = false, mode = 'replace' }) => ({
+        url: `/datasets/import?preview=${preview}&mode=${mode}&train=true`,
+        method: 'POST',
+        body: csvFormData(file),
+      }),
+      invalidatesTags: (res) => (res?.imported ? ['Sales', 'Datasets', 'Training'] : []),
+    }),
+    loadDemo: b.mutation<ImportResponse, void>({
+      query: () => ({ url: '/datasets/demo?train=true', method: 'POST' }),
+      invalidatesTags: ['Sales', 'Datasets', 'Training'],
+    }),
+
+    overview: b.query<Overview, { days: number }>({
+      query: ({ days }) => `/analytics/overview?days=${days}`,
+      providesTags: ['Sales'],
+    }),
+    salesTrend: b.query<SalesTrend, { days: number; granularity?: 'day' | 'week' | 'month' }>({
+      query: ({ days, granularity = 'day' }) => `/analytics/sales?days=${days}&granularity=${granularity}`,
+      providesTags: ['Sales'],
+    }),
+    products: b.query<Products, { days: number; limit?: number }>({
+      query: ({ days, limit = 5 }) => `/analytics/products?days=${days}&limit=${limit}`,
+      providesTags: ['Sales'],
+    }),
+
+    trainingStatus: b.query<TrainingJob, void>({ query: () => '/models/status', providesTags: ['Training'] }),
+  }),
+});
+
+export const {
+  useLoginMutation,
+  useRegisterMutation,
+  useMeQuery,
+  useDatasetsQuery,
+  useImportDatasetMutation,
+  useLoadDemoMutation,
+  useOverviewQuery,
+  useSalesTrendQuery,
+  useProductsQuery,
+  useTrainingStatusQuery,
+} = predictlyApi;

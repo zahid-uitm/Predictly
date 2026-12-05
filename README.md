@@ -9,10 +9,16 @@ backend/            Python (FastAPI + ML)
   app/core/         settings
   app/data/         Malaysian calendar, CSV validation, preprocessing, synthetic data
   app/ml/           metrics, features (A-D sets), baselines, models, backtesting, intervals, registry
+  app/api/          FastAPI routers, schemas, auth dependency
+  app/db/           SQLAlchemy models + session (SQLite by default, PostgreSQL via PREDICTLY_DATABASE_URL)
+  app/services/     analytics, per-business training, sales persistence
   reports/          generated EDA + evaluation reports
   scripts/          CLI utilities (data generation, training)
   tests/            pytest suite
-mobile/             React Native / Expo app   (coming in a later step)
+mobile/             React Native / Expo app (Expo Router, TypeScript, Redux Toolkit)
+  src/app/          screens: (auth)/login, register; (app)/dashboard, import, account
+  src/api/          RTK Query client + response types
+  src/components/   UI kit, charts, training status
 ```
 
 ## Backend quick start (Windows PowerShell)
@@ -27,6 +33,31 @@ python -m venv .venv
 .venv\Scripts\python -m scripts.run_baselines             # baseline validation -> reports/baselines.md
 .venv\Scripts\python -m scripts.train                     # compare, select, test, save model (~4 min)
 ```
+
+## Run the API (Windows PowerShell)
+
+Run these from the `backend` folder, not the repository root:
+
+```powershell
+cd backend
+.venv\Scripts\uvicorn app.main:app --reload --host 0.0.0.0
+```
+
+API docs: http://127.0.0.1:8000/docs. `--host 0.0.0.0` lets a phone on the same Wi-Fi reach it; drop it if you only use the web app or an emulator. Outside development, set `PREDICTLY_SECRET_KEY`.
+
+## Mobile app quick start
+
+Needs **Node.js 22.13 or newer** (Expo SDK 58). With `fnm`: `fnm install 22`, then `fnm use 22`.
+
+```powershell
+cd mobile
+npm install
+npx expo start
+```
+
+Then press `w` for the web version, `a` for an Android emulator, or scan the QR code with Expo Go on a phone. The app finds the API automatically (phone: your PC's LAN IP from Expo; Android emulator: `10.0.2.2`; web and iOS simulator: `localhost`). To point it elsewhere, copy `mobile/.env.example` to `mobile/.env.local` and set `EXPO_PUBLIC_API_URL`.
+
+Checks: `npm run typecheck` and `npm run lint`.
 
 ## Data notes
 
@@ -45,8 +76,8 @@ Dates can be `YYYY-MM-DD` or `DD/MM/YYYY`. Common aliases such as `qty`, `sku` a
 - [x] Step 1: Data foundation (calendar, validation, preprocessing, synthetic data, tests)
 - [x] Step 2: EDA, feature engineering, baselines, rolling-origin backtesting (see `backend/reports/`)
 - [x] Step 3: XGBoost / SARIMA(X) comparison, A-D ablation, prediction intervals, model registry (see `backend/reports/model_selection.md`)
-- [ ] Step 4: FastAPI, database, model serving, auth
-- [ ] Step 5: Expo mobile app: import + dashboard
+- [x] Step 4: FastAPI, database, model serving, auth
+- [x] Step 5: Expo mobile app: login, CSV import with validation preview, dashboard
 - [ ] Step 6: Forecast screen, product analytics, evaluation
 - [ ] Step 7: SHAP explanations and uncertainty visualisation
 - [ ] Step 8: Integration tests, docs, Docker deployment

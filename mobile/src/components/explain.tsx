@@ -3,7 +3,9 @@ import { Text, View } from 'react-native';
 import type { Contribution } from '@/api/types';
 import { styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 import { formatRM } from '@/lib/format';
+import { factorLabel } from '@/lib/serverText';
 
 /** Diverging pair: up = brand teal, down = amber. Direction is always also given by the +/- sign in text. */
 export const UP = colors.primary;
@@ -35,6 +37,7 @@ export function RangeBar({
   coverage: number;
   innerCoverage?: number | null;
 }) {
+  const { t } = useI18n();
   const pad = (upper - lower) * 0.08 || 1;
   const lo = Math.max(lower - pad, 0);
   const hi = upper + pad;
@@ -45,9 +48,7 @@ export function RangeBar({
     <View
       style={{ gap: space.sm }}
       accessible
-      accessibilityLabel={`Forecast ${formatRM(forecast)}. ${Math.round(coverage * 100)}% range ${formatRM(lower)} to ${formatRM(upper)}${
-        inner ? `; ${Math.round((innerCoverage ?? 0.5) * 100)}% range ${formatRM(lower50!)} to ${formatRM(upper50!)}` : ''
-      }.`}
+      accessibilityLabel={t('range.a11y', { f: formatRM(forecast), lo: formatRM(lower), hi: formatRM(upper) })}
     >
       <View style={{ height: 34, justifyContent: 'center' }}>
         <View style={{ position: 'absolute', left: 0, right: 0, height: 2, backgroundColor: colors.border, top: 16 }} />
@@ -98,12 +99,11 @@ export function RangeBar({
       <View style={{ gap: 4 }}>
         {inner ? (
           <Legend swatchOpacity={0.42}>
-            {Math.round((innerCoverage ?? 0.5) * 100)}% range: {formatRM(lower50!)} – {formatRM(upper50!)} (about half
-            of days land here)
+            {t('range.mostLikely', { lo: formatRM(lower50!), hi: formatRM(upper50!) })} ({t('range.mostLikelyNote')})
           </Legend>
         ) : null}
         <Legend swatchOpacity={0.18}>
-          {Math.round(coverage * 100)}% range: {formatRM(lower)} – {formatRM(upper)} (most days land here)
+          {t('range.possible', { lo: formatRM(lower), hi: formatRM(upper) })} ({t('range.possibleNote')})
         </Legend>
       </View>
     </View>
@@ -130,7 +130,7 @@ export function Waterfall({
   baseLabel,
   contributions,
   total,
-  totalLabel = 'Forecast',
+  totalLabel,
 }: {
   base: number;
   baseLabel: string;
@@ -138,10 +138,11 @@ export function Waterfall({
   total: number;
   totalLabel?: string;
 }) {
-  const sorted = [...contributions].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  const { t } = useI18n();
+  const sorted = [...contributions].map((c) => ({ ...c, label: factorLabel(c.key, c.label) })).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   const shown = sorted.slice(0, MAX_ROWS);
   const rest = sorted.slice(MAX_ROWS).reduce((s, c) => s + c.value, 0);
-  const rows = Math.abs(rest) >= 0.5 ? [...shown, { key: 'other', label: 'Other smaller effects', value: rest }] : shown;
+  const rows = Math.abs(rest) >= 0.5 ? [...shown, { key: 'other', label: t('day.other'), value: rest }] : shown;
 
   // Running totals; the scale covers every intermediate value (it does not start at zero: bars show changes).
   const points = [base];
@@ -177,7 +178,7 @@ export function Waterfall({
           </WaterRow>
         );
       })}
-      <WaterRow label={totalLabel} value={formatRM(total)} bold>
+      <WaterRow label={totalLabel ?? t('day.result')} value={formatRM(total)} bold>
         <Marker at={pct(total)} color={colors.text} />
       </WaterRow>
     </View>

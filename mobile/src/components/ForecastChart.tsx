@@ -6,6 +6,7 @@ import type { ForecastPoint } from '@/api/types';
 import { Tooltip, Y_LABEL_WIDTH, kLabel, niceAxis, useWidth } from '@/components/charts';
 import { styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 import { formatDate, formatRM } from '@/lib/format';
 
 const HEIGHT = 230;
@@ -34,6 +35,7 @@ export function ForecastChart({
   coverage: number;
   innerCoverage?: number | null;
 }) {
+  const { t } = useI18n();
   const [width, onLayout] = useWidth();
   const [selected, setSelected] = useState<number | null>(null);
 
@@ -99,7 +101,7 @@ export function ForecastChart({
 
   const sel = selected != null && selected < n ? slots[selected] : null;
   const selValue = sel ? (sel.kind === 'actual' ? sel.value : sel.point.yhat) : null;
-  const tipW = 184;
+  const tipW = 200;
   const tipLeft = sel ? Math.min(Math.max(x(selected!) - tipW / 2, 0), width - tipW) : 0;
 
   return (
@@ -109,17 +111,17 @@ export function ForecastChart({
         onLayout={onLayout}
         style={{ height: HEIGHT }}
         accessible
-        accessibilityLabel={`Sales forecast chart: ${history.length} days of actual sales followed by a ${forecast.length}-day forecast with an ${Math.round(coverage * 100)}% range. The table below lists every forecast day.`}
+        accessibilityLabel={t('chart.a11yForecast', { past: history.length, n: forecast.length })}
       >
         {width > 0 ? (
           <>
             <Svg width={width} height={HEIGHT}>
-              {ticks.map((t) => (
-                <Line key={t} x1={left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke={colors.border} strokeWidth={1} />
+              {ticks.map((v) => (
+                <Line key={v} x1={left} x2={width - PAD.right} y1={y(v)} y2={y(v)} stroke={colors.border} strokeWidth={1} />
               ))}
-              {ticks.map((t) => (
-                <SvgText fontFamily={FONT} key={`l${t}`} x={left - 8} y={y(t) + 4} fontSize={11} fill={colors.muted} textAnchor="end">
-                  {kLabel(String(t))}
+              {ticks.map((v) => (
+                <SvgText fontFamily={FONT} key={`l${v}`} x={left - 8} y={y(v) + 4} fontSize={11} fill={colors.muted} textAnchor="end">
+                  {kLabel(String(v))}
                 </SvgText>
               ))}
               {band ? <Path d={band} fill={FORECAST} fillOpacity={0.14} /> : null}
@@ -136,7 +138,7 @@ export function ForecastChart({
                     strokeDasharray="3 3"
                   />
                   <SvgText fontFamily={FONT} x={x(h0 - 0.5) + 4} y={PAD.top + 10} fontSize={11} fill={colors.muted}>
-                    Forecast
+                    {t('chart.forecastLabel')}
                   </SvgText>
                 </>
               ) : null}
@@ -187,17 +189,17 @@ export function ForecastChart({
                 {sel.kind === 'actual' ? (
                   <Tooltip
                     title={formatDate(sel.date)}
-                    value={sel.value == null ? 'No sales recorded' : formatRM(sel.value, 2)}
-                    detail="Actual"
+                    value={sel.value == null ? t('chart.noSales') : formatRM(sel.value, 2)}
+                    detail={t('chart.actual')}
                   />
                 ) : (
                   <Tooltip
-                    title={`${formatDate(sel.date)} · forecast`}
+                    title={`${formatDate(sel.date)} · ${t('chart.forecast')}`}
                     value={formatRM(sel.point.yhat)}
                     detail={
                       sel.point.lower_50 != null && sel.point.upper_50 != null
-                        ? `50%: ${formatRM(sel.point.lower_50)} – ${formatRM(sel.point.upper_50)}\n${Math.round(coverage * 100)}%: ${formatRM(sel.point.lower)} – ${formatRM(sel.point.upper)}`
-                        : `Range ${formatRM(sel.point.lower)} – ${formatRM(sel.point.upper)}`
+                        ? `${t('chart.tipLikely', { lo: formatRM(sel.point.lower_50), hi: formatRM(sel.point.upper_50) })}\n${t('chart.tipPossible', { lo: formatRM(sel.point.lower), hi: formatRM(sel.point.upper) })}`
+                        : t('chart.tipPossible', { lo: formatRM(sel.point.lower), hi: formatRM(sel.point.upper) })
                     }
                   />
                 )}
@@ -210,23 +212,24 @@ export function ForecastChart({
   );
 }
 
-function Legend({ coverage, innerCoverage }: { coverage: number; innerCoverage: number | null }) {
+function Legend({ innerCoverage }: { coverage: number; innerCoverage: number | null }) {
+  const { t } = useI18n();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
-      <LegendItem label="Actual">
+      <LegendItem label={t('chart.actual')}>
         <View style={{ width: 18, height: 2, backgroundColor: ACTUAL }} />
       </LegendItem>
-      <LegendItem label="Forecast">
+      <LegendItem label={t('chart.forecast')}>
         <Svg width={18} height={4}>
           <Line x1={0} x2={18} y1={2} y2={2} stroke={FORECAST} strokeWidth={2} strokeDasharray="5 3" />
         </Svg>
       </LegendItem>
       {innerCoverage ? (
-        <LegendItem label={`${Math.round(innerCoverage * 100)}% range`}>
+        <LegendItem label={t('chart.mostLikely')}>
           <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.36, borderRadius: 2 }} />
         </LegendItem>
       ) : null}
-      <LegendItem label={`${Math.round(coverage * 100)}% range`}>
+      <LegendItem label={t('chart.possible')}>
         <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.14, borderRadius: 2 }} />
       </LegendItem>
     </View>

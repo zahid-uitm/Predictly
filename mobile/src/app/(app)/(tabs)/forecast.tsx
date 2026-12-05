@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Link, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 
@@ -7,23 +7,21 @@ import { useEvaluationQuery, useForecastQuery } from '@/api/api';
 import type { Forecast, ForecastPoint } from '@/api/types';
 import { ForecastChart } from '@/components/ForecastChart';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
+import { Banner, Bullet, Button, Card, Figure, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
-import { errorMessage, formatDate, formatRM } from '@/lib/format';
+import { useI18n } from '@/i18n';
+import { summarise } from '@/lib/forecastSummary';
+import { errorMessage, formatDate, formatDayDate, formatRM, pct0 } from '@/lib/format';
 import { modelName } from '@/lib/models';
+import { holidayName } from '@/lib/serverText';
 
 const HORIZONS = [7, 14, 30];
-const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-function weekday(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return WEEKDAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-}
 
 export default function ForecastScreen() {
+  const { t } = useI18n();
   const evaluation = useEvaluationQuery();
   const maxH = evaluation.data?.max_horizon ?? 14;
-  const options = HORIZONS.filter((h) => h <= maxH).map((h) => ({ label: `${h} days`, value: h }));
+  const options = HORIZONS.filter((h) => h <= maxH).map((h) => ({ label: t(`common.days${h}` as 'common.days7'), value: h }));
   const [wanted, setWanted] = useState(7);
   const horizon = Math.min(wanted, maxH);
 
@@ -39,22 +37,20 @@ export default function ForecastScreen() {
 
   return (
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
-      <Title subtitle="Expected daily sales, with a range for how far off they could be.">Sales forecast</Title>
+      <Title subtitle={t('fc.subtitle')}>{t('fc.title')}</Title>
 
       {noModel ? (
-        <Card title="No forecast yet">
-          <Text style={styles.muted}>
-            A forecast model is trained automatically after you import at least 90 days of sales.
-          </Text>
+        <Card title={t('fc.noneTitle')}>
+          <Text style={styles.body}>{t('fc.noneBody')}</Text>
           <TrainingStatus />
-          <Button label="Import sales data" variant="secondary" onPress={() => router.navigate('/import')} />
+          <Button label={t('home.uploadCta')} variant="secondary" onPress={() => router.navigate('/import')} />
         </Card>
       ) : evaluation.isLoading || forecast.isLoading ? (
-        <Loading label="Loading forecast…" />
+        <Loading label={t('fc.loading')} />
       ) : evaluation.error || forecast.error ? (
         <Card>
           <Banner tone="error">{errorMessage(evaluation.error ?? forecast.error)}</Banner>
-          <Button label="Try again" variant="secondary" onPress={refresh} />
+          <Button label={t('common.tryAgain')} variant="secondary" onPress={refresh} />
         </Card>
       ) : forecast.data ? (
         <ForecastBody f={forecast.data} options={options} horizon={horizon} onHorizon={setWanted} maxH={maxH} />
@@ -76,37 +72,56 @@ function ForecastBody({
   onHorizon: (h: number) => void;
   maxH: number;
 }) {
-  const pct = Math.round(f.interval.coverage * 100);
-  const tested = f.interval.test_coverage;
+  const { t } = useI18n();
+  const s = summarise(f.forecast);
   const first = f.forecast[0]?.date;
   const last = f.forecast[f.forecast.length - 1]?.date;
+  const tested = f.interval.test_coverage;
+  const provisional = f.warnings.some((w) => w.startsWith('Some holiday dates'));
 
   return (
     <>
       {options.length > 1 ? <Segmented options={options} value={horizon} onChange={onHorizon} /> : null}
       <Text style={[styles.muted, { marginTop: -space.sm }]}>
-        {formatDate(first)} – {formatDate(last)}. Forecasts start the day after your latest data (
-        {formatDate(f.model.data_end)}).{maxH < 30 ? ` With your amount of history, up to ${maxH} days ahead can be forecast.` : ''}
+        {t('fc.dates', { start: formatDate(first), end: formatDate(last), last: formatDate(f.model.data_end) })}
+        {maxH < 30 ? ` ${t('srv.horizon', { n: maxH })}` : ''}
       </Text>
 
-      {f.warnings.map((w) => (
-        <Banner key={w} tone="warning">
-          {w}
-        </Banner>
-      ))}
+      {f.model.synthetic_data ? <Banner tone="warning">{t('common.synthetic')}</Banner> : null}
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-        <Card style={{ flexGrow: 1, flexBasis: '45%', minWidth: 150, gap: space.xs }}>
-          <Text style={styles.muted}>Expected total, {f.horizon} days</Text>
-          <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }}>{formatRM(f.total_yhat)}</Text>
+      {s ? (
+        <Card style={{ borderColor: colors.primary, borderWidth: 1 }}>
+          <Text style={[styles.body, { fontSize: 17, lineHeight: 25 }]}>
+            {t('fc.summary', { n: f.horizon, total: formatRM(s.total), avg: formatRM(s.avg) })}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
+            <Figure label={t('fc.busiest')} value={formatDayDate(s.busiest.date)} small sub={formatRM(s.busiest.yhat)} />
+            <Figure label={t('fc.quietest')} value={formatDayDate(s.quietest.date)} small sub={formatRM(s.quietest.yhat)} />
+          </View>
         </Card>
-        <Card style={{ flexGrow: 1, flexBasis: '45%', minWidth: 150, gap: space.xs }}>
-          <Text style={styles.muted}>Average per day</Text>
-          <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }}>{formatRM(f.total_yhat / f.horizon)}</Text>
-        </Card>
-      </View>
+      ) : null}
 
-      <Card title="Actual vs forecast">
+      {s ? (
+        <Card title={t('fc.planTitle')}>
+          {s.busiestPct >= 5 ? (
+            <Bullet icon="arrow-up-right">{t('fc.tipBusy', { day: formatDayDate(s.busiest.date), pct: pct0(s.busiestPct) })}</Bullet>
+          ) : null}
+          {s.quietestPct >= 5 ? (
+            <Bullet icon="arrow-down-right">
+              {t('fc.tipQuiet', { day: formatDayDate(s.quietest.date), pct: pct0(s.quietestPct) })}
+            </Bullet>
+          ) : null}
+          {s.holidays.map((p) => (
+            <Bullet key={p.date} icon="calendar">
+              {t('fc.tipHoliday', { date: formatDayDate(p.date), holiday: holidayName(p.holiday) })}
+            </Bullet>
+          ))}
+          {provisional ? <Bullet icon="info">{t('fc.tipProvisional')}</Bullet> : null}
+          {f.horizon > 14 ? <Bullet icon="info">{t('fc.tipLater')}</Bullet> : null}
+        </Card>
+      ) : null}
+
+      <Card title={t('fc.chartTitle')}>
         <ForecastChart
           history={f.history}
           forecast={f.forecast}
@@ -114,16 +129,14 @@ function ForecastBody({
           innerCoverage={f.interval.inner_coverage ?? null}
         />
         <Text style={[styles.muted, { fontSize: 12 }]}>
-          {f.interval.inner_coverage
-            ? `The darker band is a ${Math.round(f.interval.inner_coverage * 100)}% range (about half of days land inside it); the lighter band is an ${pct}% range (most days).`
-            : `The shaded band is an ${pct}% range: on most days, sales should land inside it.`}
-          {tested != null ? ` When tested on recent weeks the model had not seen, it held ${Math.round(tested * 100)}% of the time.` : ''}
+          {t('fc.chartNote')}
+          {tested != null ? ` ${t('fc.tested', { pct: pct0(tested * 100) })}` : ''}
         </Text>
       </Card>
 
-      <Card title="Day by day">
-        <Text style={[styles.muted, { marginTop: -space.xs }]}>Tap a day to see why it is forecast that way.</Text>
-        <View style={{ gap: 0 }}>
+      <Card title={t('fc.dayByDay')}>
+        <Text style={[styles.muted, { marginTop: -space.xs }]}>{t('fc.tapDay')}</Text>
+        <View>
           {f.forecast.map((p, i) => (
             <DayRow key={p.date} p={p} horizon={f.horizon} last={i === f.forecast.length - 1} />
           ))}
@@ -133,26 +146,22 @@ function ForecastBody({
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <Feather name="cpu" size={16} color={colors.muted} />
-          <Text style={[styles.body, { flex: 1 }]}>
-            Model: <Text style={{ fontWeight: '600' }}>{modelName(f.model.name)}</Text>
-          </Text>
+          <Text style={[styles.muted, { flex: 1 }]}>{t('fc.method', { name: modelName(f.model.name) })}</Text>
         </View>
-        <Link href="/model" style={{ color: colors.primary, fontWeight: '600', fontSize: 15 }}>
-          How accurate is this forecast? →
-        </Link>
-        <Link href="/drivers" style={{ color: colors.primary, fontWeight: '600', fontSize: 15 }}>
-          What drives your sales? →
-        </Link>
+        <LinkRow label={t('fc.howAccurate')} onPress={() => router.push('/model')} />
+        <LinkRow label={t('fc.whatDrives')} onPress={() => router.push('/drivers')} />
       </Card>
     </>
   );
 }
 
 function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last: boolean }) {
+  const { t } = useI18n();
+  const lo = p.lower_50 ?? p.lower;
+  const hi = p.upper_50 ?? p.upper;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityHint="Shows why this day is forecast this way"
       onPress={() => router.push({ pathname: '/day/[date]', params: { date: p.date, horizon: String(horizon) } })}
       style={({ pressed }) => ({
         paddingVertical: space.md,
@@ -163,9 +172,7 @@ function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last:
       })}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: space.sm }}>
-        <Text style={[styles.body, { fontWeight: '500' }]}>
-          {weekday(p.date)}, {formatDate(p.date, false)}
-        </Text>
+        <Text style={[styles.body, { fontWeight: '500' }]}>{formatDayDate(p.date)}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <Text style={[styles.body, { fontWeight: '600' }]}>{formatRM(p.yhat)}</Text>
           <Feather name="chevron-right" size={16} color={colors.muted} />
@@ -173,12 +180,10 @@ function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last:
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm, alignItems: 'center' }}>
         <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap', flex: 1 }}>
-          {p.holiday ? <Tag icon="calendar" text={p.holiday} /> : null}
-          {p.low_confidence ? <Tag icon="alert-circle" text="Less certain" /> : null}
+          {p.holiday ? <Tag icon="calendar" text={holidayName(p.holiday)} /> : null}
+          {p.low_confidence ? <Tag icon="alert-circle" text={t('fc.lessCertain')} /> : null}
         </View>
-        <Text style={[styles.muted, { fontSize: 13 }]}>
-          {formatRM(p.lower)} – {formatRM(p.upper)}
-        </Text>
+        <Text style={[styles.muted, { fontSize: 13 }]}>{t('fc.likely', { lo: formatRM(lo), hi: formatRM(hi) })}</Text>
       </View>
     </Pressable>
   );

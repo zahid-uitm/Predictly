@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import Feather from '@expo/vector-icons/Feather';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, radius, space } from '@/constants/theme';
+import { useI18n, type Lang } from '@/i18n';
 
 export function Screen({
   children,
@@ -147,11 +149,89 @@ export function Segmented<T extends string | number>({
   );
 }
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
+export function Loading({ label }: { label?: string }) {
+  const { t } = useI18n();
   return (
     <View style={{ padding: space.xl, alignItems: 'center', gap: space.sm }}>
       <ActivityIndicator color={colors.primary} />
+      <Text style={styles.muted}>{label ?? t('common.loading')}</Text>
+    </View>
+  );
+}
+
+/** A section that starts closed: used for technical details the owner does not need day to day. */
+export function Collapsible({
+  title,
+  hint,
+  children,
+  initiallyOpen = false,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+  initiallyOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  return (
+    <View style={[styles.card, { gap: open ? space.lg : 0 }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((o) => !o)}
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 32 }, pressed && { opacity: 0.7 }]}
+      >
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={styles.cardTitle}>{title}</Text>
+          {hint ? <Text style={styles.muted}>{hint}</Text> : null}
+        </View>
+        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={22} color={colors.muted} />
+      </Pressable>
+      {open ? children : null}
+    </View>
+  );
+}
+
+/** A tappable line that opens another screen, e.g. "How accurate is this forecast? →". */
+export function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="link" onPress={onPress} hitSlop={8} style={({ pressed }) => [{ paddingVertical: space.xs }, pressed && { opacity: 0.6 }]}>
+      <Text style={{ color: colors.primary, fontSize: 15, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** English / Bahasa Melayu switch. */
+export function LanguageSwitch() {
+  const { lang, setLang, t } = useI18n();
+  return (
+    <Segmented<Lang>
+      value={lang}
+      onChange={setLang}
+      options={[
+        { label: t('lang.en'), value: 'en' },
+        { label: t('lang.ms'), value: 'ms' },
+      ]}
+    />
+  );
+}
+
+/** A big figure with a small label, for summaries. */
+export function Figure({ label, value, sub, small }: { label: string; value: string; sub?: string; small?: boolean }) {
+  return (
+    <View style={{ flexGrow: 1, flexBasis: 130, gap: 2 }}>
       <Text style={styles.muted}>{label}</Text>
+      <Text style={{ fontSize: small ? 17 : 22, fontWeight: '700', color: colors.text }}>{value}</Text>
+      {sub ? <Text style={styles.muted}>{sub}</Text> : null}
+    </View>
+  );
+}
+
+/** A short bullet line. */
+export function Bullet({ children, icon = 'circle' }: { children: ReactNode; icon?: React.ComponentProps<typeof Feather>['name'] }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+      <Feather name={icon} size={icon === 'circle' ? 8 : 16} color={colors.primary} style={{ marginTop: icon === 'circle' ? 7 : 3 }} />
+      <Text style={[styles.body, { flex: 1 }]}>{children}</Text>
     </View>
   );
 }

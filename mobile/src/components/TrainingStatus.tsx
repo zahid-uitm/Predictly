@@ -5,12 +5,15 @@ import { predictlyApi, useTrainingStatusQuery } from '@/api/api';
 import { styles } from '@/components/ui';
 import { useAppDispatch } from '@/store';
 import { colors, radius, space } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 import { formatDate } from '@/lib/format';
+import { serverMessage } from '@/lib/serverText';
 
 const POLL_MS = 3000;
 
 /** Shows the latest model-training job and polls while it is queued or running. */
 export function TrainingStatus({ compact = false }: { compact?: boolean }) {
+  const { t } = useI18n();
   // Poll only while the cached job is still queued/running; polling stops once it settles.
   const { data: cached } = predictlyApi.endpoints.trainingStatus.useQueryState();
   const active = cached?.status === 'queued' || cached?.status === 'running';
@@ -32,22 +35,20 @@ export function TrainingStatus({ compact = false }: { compact?: boolean }) {
 
   if (!job) {
     if (error && 'status' in error && error.status === 404 && !compact) {
-      return <Text style={styles.muted}>No forecasting model yet. Import data to train one.</Text>;
+      return <Text style={styles.muted}>{t('train.none')}</Text>;
     }
     return null;
   }
 
   const look = {
-    queued: { bg: colors.primarySoft, fg: colors.primary, text: 'Forecast model queued for training…' },
-    running: { bg: colors.primarySoft, fg: colors.primary, text: 'Training your forecast model… (usually under a minute)' },
+    queued: { bg: colors.primarySoft, fg: colors.primary, text: t('train.queued') },
+    running: { bg: colors.primarySoft, fg: colors.primary, text: t('train.running') },
     ready: {
       bg: colors.successSoft,
       fg: colors.success,
-      text: `Forecast model ready${job.model_name ? ` (${job.model_name})` : ''}${
-        job.finished_at ? `, trained ${formatDate(job.finished_at)}` : ''
-      }.`,
+      text: t('train.ready', { date: formatDate(job.finished_at ?? job.created_at) }),
     },
-    failed: { bg: colors.warningSoft, fg: colors.warning, text: `Model training failed: ${job.error ?? 'unknown error'}` },
+    failed: { bg: colors.warningSoft, fg: colors.warning, text: t('train.failed', { reason: job.error ? serverMessage(job.error) : '' }).trim() },
   }[job.status];
 
   return (

@@ -1,11 +1,12 @@
 import { Text, View } from 'react-native';
 
-import { styles } from '@/components/ui';
+import { LanguageSwitch, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 
 export function AuthHeader({ subtitle }: { subtitle: string }) {
   return (
-    <View style={{ gap: space.md, marginTop: space.xl, marginBottom: space.sm }}>
+    <View style={{ gap: space.md, marginTop: space.lg, marginBottom: space.sm }}>
+      <LanguageSwitch />
       <View
         style={{
           width: 52,
@@ -14,12 +15,13 @@ export function AuthHeader({ subtitle }: { subtitle: string }) {
           backgroundColor: colors.primary,
           alignItems: 'center',
           justifyContent: 'center',
+          marginTop: space.md,
         }}
       >
         <Text style={{ color: '#fff', fontSize: 26, fontWeight: '800' }}>P</Text>
       </View>
       <Text style={styles.title}>Predictly</Text>
-      <Text style={styles.muted}>{subtitle}</Text>
+      <Text style={styles.body}>{subtitle}</Text>
     </View>
   );
 }

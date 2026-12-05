@@ -4,7 +4,9 @@ import { BarChart, LineChart } from 'react-native-gifted-charts';
 
 import { styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 import { formatDate, formatRM } from '@/lib/format';
+import { weekdayShort } from '@/lib/serverText';
 
 export const Y_LABEL_WIDTH = 44;
 export const axisText = { color: colors.muted, fontSize: 11 };
@@ -72,12 +74,13 @@ type DayValue = { date: string; value: number | null };
 export function DailyLineChart({
   points,
   formatValue = (v) => formatRM(v, 2),
-  label = 'Daily revenue',
+  label,
 }: {
   points: DayValue[];
   formatValue?: (v: number) => string;
   label?: string;
 }) {
+  const { t } = useI18n();
   const [width, onLayout] = useWidth();
   const open = points.filter((p): p is { date: string; value: number } => p.value != null);
   const plotWidth = Math.max(width - Y_LABEL_WIDTH - 8, 0);
@@ -93,7 +96,7 @@ export function DailyLineChart({
   const axis = niceAxis(Math.max(...open.map((p) => p.value), 0));
 
   return (
-    <View onLayout={onLayout} accessible accessibilityLabel={`${label} line chart, ${n} trading days`}>
+    <View onLayout={onLayout} accessible accessibilityLabel={t('chart.a11yLine', { label: label ?? t('home.dailySales'), n })}>
       {width > 0 && n > 0 ? (
         <LineChart
           // Remount when the period changes so a pinned tooltip never points at a stale day.
@@ -148,22 +151,23 @@ export function DailyLineChart({
 export function WeekdayChart({
   profile,
   formatValue = (v) => formatRM(v),
-  label = 'Average revenue by weekday',
+  label,
 }: {
   profile: { day: string; value: number }[];
   formatValue?: (v: number) => string;
   label?: string;
 }) {
+  const { t } = useI18n();
   const [width, onLayout] = useWidth();
   const plotWidth = Math.max(width - Y_LABEL_WIDTH - 8, 0);
   const slot = plotWidth / Math.max(profile.length, 1);
   const barWidth = Math.min(32, slot * 0.6);
   const spacing = slot - barWidth;
-  const data = profile.map((p) => ({ value: p.value, label: p.day, frontColor: colors.primary }));
+  const data = profile.map((p) => ({ value: p.value, label: weekdayShort(p.day), frontColor: colors.primary }));
   const axis = niceAxis(Math.max(...profile.map((p) => p.value), 0));
 
   return (
-    <View onLayout={onLayout} accessible accessibilityLabel={`${label} bar chart`}>
+    <View onLayout={onLayout} accessible accessibilityLabel={t('chart.a11yBar', { label: label ?? t('home.byWeekday') })}>
       {width > 0 && data.length ? (
         <BarChart
           data={data}
@@ -187,7 +191,7 @@ export function WeekdayChart({
           disableScroll
           renderTooltip={(item: { value: number; label: string }) => (
             <View style={{ marginBottom: 4, marginLeft: -barWidth }}>
-              <Tooltip title={`Avg ${item.label}`} value={formatValue(item.value)} />
+              <Tooltip title={`${t('day.average')} · ${item.label}`} value={formatValue(item.value)} />
             </View>
           )}
         />

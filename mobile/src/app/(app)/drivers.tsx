@@ -5,18 +5,21 @@ import type { SalesDrivers } from '@/api/types';
 import { DivergingBars, signedRM } from '@/components/explain';
 import { ShareBars } from '@/components/charts';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { Banner, Button, Card, Loading, Screen, styles } from '@/components/ui';
-import { colors, space } from '@/constants/theme';
-import { errorMessage, formatDate, formatRM } from '@/lib/format';
-import { modelName } from '@/lib/models';
+import { Banner, Button, Card, Collapsible, Loading, Screen, styles } from '@/components/ui';
+import { colors } from '@/constants/theme';
+import { useI18n } from '@/i18n';
+import { errorMessage, formatDate, formatRM, pct0 } from '@/lib/format';
+import { modelTechName } from '@/lib/models';
+import { factorLabel, weekdayShort } from '@/lib/serverText';
 
 const pctText = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(0)}%`;
 
 export default function DriversScreen() {
+  const { t } = useI18n();
   const q = useDriversQuery();
   const [retrain, retrainState] = useRetrainMutation();
-  const message = q.error ? errorMessage(q.error) : '';
-  const needsRetrain = /retrain/i.test(message);
+  const raw = q.error && 'data' in q.error ? (q.error.data as { detail?: unknown } | undefined)?.detail : undefined;
+  const needsRetrain = typeof raw === 'string' && raw.startsWith('This model was trained before');
 
   return (
     <Screen
@@ -26,14 +29,16 @@ export default function DriversScreen() {
       }
     >
       {q.isLoading ? (
-        <Loading label="Loading sales drivers…" />
+        <Loading label={t('drv.loading')} />
       ) : q.error ? (
-        <Card title="Sales drivers">
-          <Banner tone={'status' in q.error && q.error.status === 404 ? 'info' : 'error'}>{message}</Banner>
+        <Card title={t('screen.drivers')}>
+          <Banner tone={'status' in q.error && (q.error.status === 404 || q.error.status === 403) ? 'info' : 'error'}>
+            {errorMessage(q.error)}
+          </Banner>
           {needsRetrain ? (
             <>
               <Button
-                label="Retrain model"
+                label={t('train.update')}
                 onPress={() => void retrain()}
                 loading={retrainState.isLoading}
                 disabled={retrainState.isLoading}
@@ -50,41 +55,31 @@ export default function DriversScreen() {
 }
 
 function Body({ d }: { d: SalesDrivers }) {
+  const { t } = useI18n();
   const events = [...d.events].sort((a, b) => Math.abs(b.avg_effect_rm) - Math.abs(a.avg_effect_rm));
   return (
     <>
       <View style={{ gap: 2 }}>
-        <Text style={styles.title}>What drives your sales</Text>
+        <Text style={styles.title}>{t('drv.title')}</Text>
         <Text style={styles.muted}>
-          Patterns in your sales from {formatDate(d.window.start)} to {formatDate(d.window.end)} ({d.window.days} trading
-          days, average {formatRM(d.avg_daily_sales)} a day).
+          {t('drv.period', {
+            start: formatDate(d.window.start),
+            end: formatDate(d.window.end),
+            days: d.window.days,
+            avg: formatRM(d.avg_daily_sales),
+          })}
         </Text>
       </View>
 
-      {d.synthetic_data ? (
-        <Banner tone="warning">Based on synthetic demo data: these patterns were written into the simulator.</Banner>
-      ) : null}
-
-      {d.is_forecast_model ? (
-        <Banner tone="info">These come from the same XGBoost model that makes your forecast.</Banner>
-      ) : (
-        <Banner tone="info">
-          These patterns come from a separate XGBoost model fitted to your history
-          {d.surrogate_validation_wape != null
-            ? ` (forecast error ${(d.surrogate_validation_wape * 100).toFixed(1)}% in validation)`
-            : ''}
-          . They describe your past sales. Your forecast is made by the {modelName(d.forecast_model)}, which works
-          differently.
-        </Banner>
-      )}
+      {d.synthetic_data ? <Banner tone="warning">{t('drv.synthetic')}</Banner> : null}
 
       {d.weekday_effects.length ? (
-        <Card title="Day of the week">
-          <Text style={styles.muted}>How much each weekday adds to or takes from a typical day.</Text>
+        <Card title={t('drv.weekday')}>
+          <Text style={styles.muted}>{t('drv.weekdayNote')}</Text>
           <DivergingBars
             rows={d.weekday_effects.map((w) => ({
               key: w.day,
-              label: w.day,
+              label: weekdayShort(w.day),
               value: w.avg_effect_rm,
               valueText: `${signedRM(w.avg_effect_rm)} (${pctText(w.avg_effect_pct)})`,
             }))}
@@ -93,13 +88,13 @@ function Body({ d }: { d: SalesDrivers }) {
       ) : null}
 
       {events.length ? (
-        <Card title="Holidays and calendar events">
-          <Text style={styles.muted}>Average effect on days when the event applied.</Text>
+        <Card title={t('drv.events')}>
+          <Text style={styles.muted}>{t('drv.eventsNote')}</Text>
           <DivergingBars
             rows={events.map((e) => ({
               key: e.key,
-              label: e.label,
-              sublabel: `${e.days} day${e.days > 1 ? 's' : ''} in this period${e.days < 5 ? ' · few examples, treat as rough' : ''}`,
+              label: factorLabel(e.key, e.label),
+              sublabel: `${t('drv.eventDays', { n: e.days })}${e.days < 5 ? ` · ${t('drv.fewDays')}` : ''}`,
               value: e.avg_effect_rm,
               valueText: `${signedRM(e.avg_effect_rm)} (${pctText(e.avg_effect_pct)})`,
             }))}
@@ -107,33 +102,37 @@ function Body({ d }: { d: SalesDrivers }) {
         </Card>
       ) : null}
 
-      <Card title="What matters most">
-        <Text style={styles.muted}>
-          Share of the model’s day-to-day reasoning (average size of each factor’s SHAP value).
-        </Text>
+      <Card title={t('drv.matters')}>
+        <Text style={styles.muted}>{t('drv.mattersNote')}</Text>
         <ShareBars
           rows={d.importance
             .filter((r) => r.share_pct >= 0.5)
             .map((r) => ({
               key: r.key,
-              label: r.label,
+              label: factorLabel(r.key, r.label),
               value: `±${formatRM(r.mean_abs_rm)}`,
               share: r.share_pct,
             }))}
         />
       </Card>
 
-      <Card title="How to read this">
-        <Text style={styles.muted}>
-          Effects are SHAP values: for each day, how much a factor moved the model’s estimate away from an average day
-          at your sales level. They show associations in your history, not guaranteed causes. A holiday effect, for
-          example, may also include anything else that tends to happen on those days.
-        </Text>
+      <Card title={t('drv.read')}>
+        <Text style={styles.body}>{t('drv.readBody')}</Text>
+        <Text style={styles.muted}>{d.is_forecast_model ? t('drv.sameModel') : t('drv.separate')}</Text>
       </Card>
-      <View style={{ height: space.sm }} />
-      <Text style={[styles.muted, { fontSize: 12, textAlign: 'center', color: colors.muted }]}>
-        Model {d.model} · trained with your latest import
-      </Text>
+
+      <Collapsible title={t('common.technical')} hint={t('common.technicalHint')}>
+        <Text style={styles.muted}>
+          {t('drv.tech', {
+            days: d.window.days,
+            wape: d.surrogate_validation_wape != null ? t('drv.techWape', { pct: pct0(d.surrogate_validation_wape * 100) }) : '',
+            model: d.model,
+          })}
+        </Text>
+        <Text style={styles.muted}>
+          {t('fc.method', { name: modelTechName(d.forecast_model) })}
+        </Text>
+      </Collapsible>
     </>
   );
 }

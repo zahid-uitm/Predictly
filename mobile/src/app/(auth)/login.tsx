@@ -6,12 +6,14 @@ import { useLoginMutation } from '@/api/api';
 import { AuthHeader } from '@/components/AuthHeader';
 import { Banner, Button, Card, Field, Screen, styles } from '@/components/ui';
 import { colors } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/lib/format';
 import { useAppDispatch } from '@/store';
 import { startSession } from '@/store/session';
 
 export default function LoginScreen() {
   const dispatch = useAppDispatch();
+  const { t } = useI18n();
   const [login, { isLoading, error }] = useLoginMutation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -30,10 +32,10 @@ export default function LoginScreen() {
 
   return (
     <Screen>
-      <AuthHeader subtitle="Sales analytics and forecasting for your F&B business." />
+      <AuthHeader subtitle={t('auth.tagline')} />
       <Card>
         <Field
-          label="Email"
+          label={t('auth.email')}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
@@ -43,7 +45,7 @@ export default function LoginScreen() {
           placeholder="you@business.my"
         />
         <Field
-          label="Password"
+          label={t('auth.password')}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
@@ -53,12 +55,12 @@ export default function LoginScreen() {
           returnKeyType="go"
         />
         {error ? <Banner tone="error">{errorMessage(error)}</Banner> : null}
-        <Button label="Log in" onPress={submit} loading={isLoading} disabled={!canSubmit} />
+        <Button label={t('auth.login')} onPress={submit} loading={isLoading} disabled={!canSubmit} />
       </Card>
       <Text style={[styles.muted, { textAlign: 'center' }]}>
-        New to Predictly?{' '}
+        {t('auth.newHere')}{' '}
         <Link href="/register" style={{ color: colors.primary, fontWeight: '600' }}>
-          Create a business account
+          {t('auth.createAccount')}
         </Link>
       </Text>
     </Screen>

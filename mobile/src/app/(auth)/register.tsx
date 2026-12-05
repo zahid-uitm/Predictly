@@ -6,6 +6,7 @@ import { useRegisterMutation } from '@/api/api';
 import { AuthHeader } from '@/components/AuthHeader';
 import { Banner, Button, Card, Field, Screen, styles } from '@/components/ui';
 import { colors } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/lib/format';
 import { useAppDispatch } from '@/store';
 import { startSession } from '@/store/session';
@@ -14,6 +15,7 @@ const MIN_PASSWORD = 8; // matches backend RegisterRequest
 
 export default function RegisterScreen() {
   const dispatch = useAppDispatch();
+  const { t } = useI18n();
   const [register, { isLoading, error }] = useRegisterMutation();
   const [businessName, setBusinessName] = useState('');
   const [email, setEmail] = useState('');
@@ -34,11 +36,11 @@ export default function RegisterScreen() {
 
   return (
     <Screen>
-      <AuthHeader subtitle="Set up your business. Your sales data is only visible to your account." />
+      <AuthHeader subtitle={t('auth.registerTagline')} />
       <Card>
-        <Field label="Business name" value={businessName} onChangeText={setBusinessName} placeholder="Kopi Corner" />
+        <Field label={t('auth.businessName')} value={businessName} onChangeText={setBusinessName} placeholder={t('auth.businessPlaceholder')} />
         <Field
-          label="Email"
+          label={t('auth.email')}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
@@ -48,23 +50,23 @@ export default function RegisterScreen() {
           placeholder="you@business.my"
         />
         <Field
-          label="Password"
+          label={t('auth.password')}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
           autoComplete="new-password"
           textContentType="newPassword"
-          placeholder={`At least ${MIN_PASSWORD} characters`}
+          placeholder={t('auth.passwordHint', { n: MIN_PASSWORD })}
           onSubmitEditing={submit}
         />
-        {passwordTooShort ? <Text style={styles.muted}>Use at least {MIN_PASSWORD} characters.</Text> : null}
+        {passwordTooShort ? <Text style={styles.muted}>{t('auth.passwordShort', { n: MIN_PASSWORD })}</Text> : null}
         {error ? <Banner tone="error">{errorMessage(error)}</Banner> : null}
-        <Button label="Create account" onPress={submit} loading={isLoading} disabled={!canSubmit} />
+        <Button label={t('auth.create')} onPress={submit} loading={isLoading} disabled={!canSubmit} />
       </Card>
       <Text style={[styles.muted, { textAlign: 'center' }]}>
-        Already have an account?{' '}
+        {t('auth.haveAccount')}{' '}
         <Link href="/login" style={{ color: colors.primary, fontWeight: '600' }}>
-          Log in
+          {t('auth.login')}
         </Link>
       </Text>
     </Screen>

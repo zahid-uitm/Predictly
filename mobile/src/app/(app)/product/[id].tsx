@@ -8,21 +8,19 @@ import type { ProductDetail } from '@/api/types';
 import { DailyLineChart, WeekdayChart } from '@/components/charts';
 import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
+import { t, useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber, formatPct, formatRM } from '@/lib/format';
 
-const PERIODS = [
-  { label: '30 days', value: 30 },
-  { label: '90 days', value: 90 },
-  { label: '1 year', value: 365 },
-];
+const PERIOD_DAYS = [30, 90, 365];
 
-const units = (v: number) => `${formatNumber(v, v < 10 && v % 1 !== 0 ? 1 : 0)} sold`;
+const units = (v: number) => t('home.sold', { n: formatNumber(v, v < 10 && v % 1 !== 0 ? 1 : 0) });
 
 export default function ProductDetailScreen() {
+  const { t } = useI18n();
   const params = useLocalSearchParams<{ id: string; days?: string }>();
   const id = String(params.id);
   const initial = Number(params.days);
-  const [days, setDays] = useState(PERIODS.some((p) => p.value === initial) ? initial : 90);
+  const [days, setDays] = useState(PERIOD_DAYS.includes(initial) ? initial : 90);
   const q = useProductDetailQuery({ id, days });
   const d = q.data;
 
@@ -34,11 +32,11 @@ export default function ProductDetailScreen() {
       }
     >
       {q.isLoading ? (
-        <Loading label="Loading product…" />
+        <Loading label={t('pd.loading')} />
       ) : q.error ? (
         <Card>
           <Banner tone="error">{errorMessage(q.error)}</Banner>
-          <Button label="Try again" variant="secondary" onPress={() => void q.refetch()} />
+          <Button label={t('common.tryAgain')} variant="secondary" onPress={() => void q.refetch()} />
         </Card>
       ) : d ? (
         <Body d={d} days={days} onDays={setDays} />
@@ -48,9 +46,15 @@ export default function ProductDetailScreen() {
 }
 
 function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v: number) => void }) {
+  const { t } = useI18n();
+  const PERIODS = [
+    { label: t('common.days30'), value: 30 },
+    { label: t('common.days90'), value: 90 },
+    { label: t('common.year1'), value: 365 },
+  ];
   const k = d.kpis;
   const g = d.growth_pct;
-  const subtitle = [d.category, d.product_id, d.unit_price != null ? `list price ${formatRM(d.unit_price, 2)}` : null]
+  const subtitle = [d.category, d.product_id, d.unit_price != null ? t('pd.price', { price: formatRM(d.unit_price, 2) }) : null]
     .filter(Boolean)
     .join(' · ');
 
@@ -59,45 +63,45 @@ function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v:
       <Title subtitle={subtitle}>{d.product_name ?? d.product_id}</Title>
       <Segmented options={PERIODS} value={days} onChange={onDays} />
       <Text style={[styles.muted, { marginTop: -space.sm }]}>
-        {formatDate(d.period.start)} – {formatDate(d.period.end)}
-        {d.previous_kpis ? `. Changes compare with the previous ${d.period.days} days.` : '.'}
+        {formatDate(d.period.start)} – {formatDate(d.period.end)}.
+        {d.previous_kpis ? ` ${t('common.compare', { days: d.period.days })}` : ''}
       </Text>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-        <Kpi label="Units sold" value={formatNumber(k.quantity)} growth={g?.quantity} />
-        <Kpi label="Revenue" value={formatRM(k.revenue)} growth={g?.revenue} />
-        <Kpi label="Avg per open day" value={formatNumber(k.avg_daily_quantity, 1)} growth={g?.avg_daily_quantity} />
-        <Kpi label="Avg selling price" value={formatRM(k.avg_price, 2)} />
+        <Kpi label={t('pd.units')} value={formatNumber(k.quantity)} growth={g?.quantity} />
+        <Kpi label={t('pd.sales')} value={formatRM(k.revenue)} growth={g?.revenue} />
+        <Kpi label={t('pd.avgPerDay')} value={formatNumber(k.avg_daily_quantity, 1)} growth={g?.avg_daily_quantity} />
+        <Kpi label={t('pd.avgPrice')} value={formatRM(k.avg_price, 2)} />
       </View>
 
       <Card>
-        <Fact icon="award" text={k.revenue_rank ? `#${k.revenue_rank} of ${k.products_in_period} products by revenue` : 'Not sold in this period'} />
-        {k.revenue_share_pct != null ? <Fact icon="pie-chart" text={`${k.revenue_share_pct.toFixed(1)}% of your revenue`} /> : null}
+        <Fact icon="award" text={k.revenue_rank ? t('pd.rank', { rank: k.revenue_rank, n: k.products_in_period ?? '–' }) : t('pd.notSold')} />
+        {k.revenue_share_pct != null ? <Fact icon="pie-chart" text={t('pd.share', { pct: `${k.revenue_share_pct.toFixed(1)}%` })} /> : null}
         {k.open_days ? (
-          <Fact icon="calendar" text={`Sold on ${k.days_sold} of ${k.open_days} trading days`} />
+          <Fact icon="calendar" text={t('pd.soldOn', { a: k.days_sold ?? 0, b: k.open_days })} />
         ) : null}
-        <Fact icon="clock" text={`First sold ${formatDate(d.first_sold)}, last sold ${formatDate(d.last_sold)}`} />
+        <Fact icon="clock" text={t('pd.firstLast', { first: formatDate(d.first_sold), last: formatDate(d.last_sold) })} />
       </Card>
 
-      <Card title="Units sold per day">
+      <Card title={t('pd.perDay')}>
         <DailyLineChart
-          label="Units sold per day"
+          label={t('pd.perDay')}
           points={d.daily.map((p) => ({ date: p.date, value: p.quantity }))}
           formatValue={units}
         />
         {d.daily.some((p) => p.quantity == null) ? (
-          <Text style={[styles.muted, { fontSize: 12 }]}>Days with no sales recorded at all are not plotted.</Text>
+          <Text style={[styles.muted, { fontSize: 12 }]}>{t('pd.notPlotted')}</Text>
         ) : null}
       </Card>
 
       {d.weekday_profile.length > 0 ? (
-        <Card title="Average units by weekday">
+        <Card title={t('pd.byWeekday')}>
           <WeekdayChart
-            label="Average units by weekday"
+            label={t('pd.byWeekday')}
             profile={d.weekday_profile.map((w) => ({ day: w.day, value: w.avg_quantity }))}
-            formatValue={(v) => `${formatNumber(v, 1)} units`}
+            formatValue={(v) => t('chart.units', { n: formatNumber(v, 1) })}
           />
-          <Text style={[styles.muted, { fontSize: 12 }]}>Useful for planning prep and stock by day of the week.</Text>
+          <Text style={[styles.muted, { fontSize: 12 }]}>{t('pd.weekdayNote')}</Text>
         </Card>
       ) : null}
     </>

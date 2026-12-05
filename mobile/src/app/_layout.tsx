@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
 import { Loading } from '@/components/ui';
+import { I18nProvider, useI18n } from '@/i18n';
 import { colors } from '@/constants/theme';
 import { store, useAppDispatch, useAppSelector } from '@/store';
 import { restoreSession } from '@/store/session';
@@ -13,15 +14,16 @@ import { restoreSession } from '@/store/session';
 function RootNavigator() {
   const dispatch = useAppDispatch();
   const status = useAppSelector((s) => s.auth.status);
+  const { ready, t } = useI18n();
 
   useEffect(() => {
     dispatch(restoreSession());
   }, [dispatch]);
 
-  if (status === 'loading') {
+  if (status === 'loading' || !ready) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg }}>
-        <Loading label="Starting Predictly…" />
+        <Loading label={t('auth.starting')} />
       </View>
     );
   }
@@ -43,10 +45,12 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <Provider store={store}>
-      <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <RootNavigator />
-      </SafeAreaProvider>
+      <I18nProvider>
+        <SafeAreaProvider>
+          <StatusBar style="dark" />
+          <RootNavigator />
+        </SafeAreaProvider>
+      </I18nProvider>
     </Provider>
   );
 }

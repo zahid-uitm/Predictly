@@ -1,9 +1,11 @@
 import { Stack } from 'expo-router';
 
 import { colors } from '@/constants/theme';
+import { useI18n } from '@/i18n';
 
 /** Signed-in area: the tab bar, plus detail screens pushed on top of it. */
 export default function AppStack() {
+  const { t } = useI18n();
   return (
     <Stack
       screenOptions={{
@@ -16,10 +18,11 @@ export default function AppStack() {
       }}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
-      <Stack.Screen name="model" options={{ title: 'Forecast accuracy' }} />
-      <Stack.Screen name="day/[date]" options={{ title: 'Forecast detail' }} />
-      <Stack.Screen name="drivers" options={{ title: 'Sales drivers' }} />
+      <Stack.Screen name="product/[id]" options={{ title: t('screen.product') }} />
+      <Stack.Screen name="model" options={{ title: t('screen.accuracy') }} />
+      <Stack.Screen name="day/[date]" options={{ title: t('screen.day') }} />
+      <Stack.Screen name="drivers" options={{ title: t('screen.drivers') }} />
+      <Stack.Screen name="help" options={{ title: t('screen.help') }} />
     </Stack>
   );
 }

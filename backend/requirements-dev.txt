@@ -1,0 +1,7 @@
+-r requirements.txt
+
+# Tests
+pytest>=8.2
+httpx>=0.27
+# Throwaway local PostgreSQL for running the tests against Postgres without Docker (see README)
+pgserver>=0.1.4

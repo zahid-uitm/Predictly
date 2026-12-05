@@ -19,6 +19,7 @@ from app.api.routers import analytics, auth, datasets, forecasts
 from app.core.config import get_settings
 from app.db.session import init_db
 from app.ml.training import InsufficientHistory
+from app.services import modeling
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -27,6 +28,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_: FastAPI):
     get_settings().validate_for_production()
     init_db()
+    stale = modeling.recover_interrupted_jobs()
+    if stale:
+        logging.getLogger("predictly").warning("Marked %d interrupted training job(s) as failed", stale)
     yield
 
 

@@ -30,3 +30,6 @@ Thumbs.db
 
 # matplotlib cache
 .mplcache/
+
+# Local PostgreSQL for tests (pgserver)
+.pgtest/

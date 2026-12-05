@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mplcache/
+*.db
+*.sqlite
+.env
+.env.*
+artifacts/
+data/generated/
+reports/
+tests/

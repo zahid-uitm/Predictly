@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 from datetime import date, timedelta
 
 import pandas as pd
@@ -18,17 +19,28 @@ from app.db.session import reset_engine
 def client(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("api")
     mp = pytest.MonkeyPatch()
-    mp.setenv("PREDICTLY_DATABASE_URL", f"sqlite:///{(tmp / 'test.db').as_posix()}")
+    # Set PREDICTLY_TEST_DATABASE_URL (e.g. a throwaway PostgreSQL database) to run against it instead of SQLite.
+    db_url = os.environ.get("PREDICTLY_TEST_DATABASE_URL") or f"sqlite:///{(tmp / 'test.db').as_posix()}"
+    mp.setenv("PREDICTLY_DATABASE_URL", db_url)
     mp.setenv("PREDICTLY_ARTIFACTS_DIR", str(tmp / "artifacts"))
     get_settings.cache_clear()
     reset_engine()
+    _drop_all()
     from app.main import create_app
 
     with TestClient(create_app()) as c:
         yield c
+    _drop_all()
     reset_engine()
     get_settings.cache_clear()
     mp.undo()
+
+
+def _drop_all():
+    from app.db import models  # noqa: F401
+    from app.db.session import Base, get_engine
+
+    Base.metadata.drop_all(get_engine())
 
 
 def _register(client, email, biz="Kopi Corner"):

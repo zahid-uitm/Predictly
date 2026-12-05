@@ -1,3 +1,5 @@
+# Runtime dependencies (installed in the Docker image). For tests and local tools: requirements-dev.txt
+
 # Core API
 fastapi>=0.115
 uvicorn[standard]>=0.30
@@ -6,6 +8,7 @@ pydantic-settings>=2.3
 python-multipart>=0.0.9
 sqlalchemy>=2.0
 PyJWT>=2.8
+psycopg[binary]>=3.2
 
 # Data & ML
 pandas>=2.2
@@ -16,7 +19,3 @@ statsmodels>=0.14
 shap>=0.46
 joblib>=1.4
 matplotlib>=3.9
-
-# Dev / test
-pytest>=8.2
-httpx>=0.27

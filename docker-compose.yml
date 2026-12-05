@@ -1,0 +1,49 @@
+# Predictly: PostgreSQL + API + web app.
+#   cp .env.example .env      (then set PREDICTLY_SECRET_KEY and POSTGRES_PASSWORD)
+#   docker compose up --build
+# API: http://localhost:8000/docs   Web app: http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: predictly
+      POSTGRES_USER: predictly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U predictly -d predictly"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PREDICTLY_DATABASE_URL: postgresql://predictly:${POSTGRES_PASSWORD}@db:5432/predictly
+      PREDICTLY_SECRET_KEY: ${PREDICTLY_SECRET_KEY:?set PREDICTLY_SECRET_KEY in .env}
+      PREDICTLY_CORS_ORIGINS: ${PREDICTLY_CORS_ORIGINS:-["*"]}
+    volumes:
+      - artifacts:/data
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  web:
+    build:
+      context: ./mobile
+      args:
+        EXPO_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+volumes:
+  pgdata:
+  artifacts:

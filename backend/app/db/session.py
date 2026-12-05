@@ -19,11 +19,19 @@ _engine: Engine | None = None
 _SessionLocal: sessionmaker | None = None
 
 
+def normalize_url(url: str) -> str:
+    """Accept the ``postgres://`` / ``postgresql://`` URLs hosting providers hand out; use the psycopg 3 driver."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 def get_engine() -> Engine:
     global _engine, _SessionLocal
     if _engine is None:
-        url = get_settings().database_url
-        kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+        url = normalize_url(get_settings().database_url)
+        kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {"pool_pre_ping": True}
         _engine = create_engine(url, future=True, **kwargs)
         if url.startswith("sqlite"):
             @event.listens_for(_engine, "connect")

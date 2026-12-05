@@ -1,0 +1,26 @@
+# API reference
+
+Interactive docs with request and response schemas: `/docs` (Swagger UI) on a running server.
+All endpoints except `/health`, `/auth/register` and `/auth/login` need `Authorization: Bearer <token>`.
+
+| Method | Path | Purpose | Notes |
+|---|---|---|---|
+| GET | `/health` | Liveness check | used by the Docker healthcheck |
+| POST | `/auth/register` | Create business + owner, returns a token | JSON `{email, password, business_name}`; 409 if the email exists |
+| POST | `/auth/login` | Returns a token | form fields `username` (email), `password` |
+| GET | `/auth/me` | Current user and business | |
+| POST | `/datasets/import` | Validate and import a sales CSV | multipart `file`; `?preview=true` validates only; `mode=replace\|append`; `train=true` queues training |
+| POST | `/datasets/demo` | Replace data with the synthetic demo cafe | flagged as synthetic everywhere |
+| GET | `/datasets` | Import history | |
+| GET | `/analytics/overview` | KPIs, growth vs previous period, daily series | `days` (1–730) or `start`/`end` |
+| GET | `/analytics/sales` | Trend by day/week/month, weekday profile, categories | `granularity`, `days` |
+| GET | `/analytics/products` | Product ranking | `sort=revenue\|quantity\|growth`, `limit` |
+| GET | `/analytics/products/{id}` | One product's demand | 404 for unknown products |
+| POST | `/models/train` | Queue retraining | 202; returns the running job if one exists |
+| GET | `/models/status` | Latest training job | `queued`, `running`, `ready`, `failed` (+ `error`) |
+| GET | `/models/evaluation` | Tier, candidates, validation and test metrics, intervals and coverage | |
+| GET | `/models/drivers` | SHAP sales drivers (weekday, events, importance) | 404 with a reason for small histories or old models |
+| GET | `/forecasts` | Daily forecast with 80% (and 50%) ranges and recent history | `horizon` up to the model's `max_horizon`, else 422; 409 without a model |
+| GET | `/forecasts/explanation` | Per-day explanation of the same forecast | `method`: `shap`, `sarimax_effects`, `weekday_average`, `seasonal_naive` |
+
+Errors are JSON `{"detail": "..."}` with a human-readable message the app shows as is.

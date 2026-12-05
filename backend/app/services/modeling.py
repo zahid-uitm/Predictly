@@ -35,6 +35,23 @@ def queue_training(db: Session, business_id: int) -> TrainedModel:
     return job
 
 
+def recover_interrupted_jobs() -> int:
+    """Mark jobs left queued/running by a previous process as failed (training runs in-process, so a
+    restart or redeploy kills them). Called once at startup; returns how many were marked."""
+    db = new_session()
+    try:
+        res = db.execute(
+            update(TrainedModel)
+            .where(TrainedModel.status.in_(("queued", "running")))
+            .values(status="failed", error="Interrupted by a server restart. Retrain to try again.",
+                    finished_at=datetime.now(timezone.utc))
+        )
+        db.commit()
+        return res.rowcount or 0
+    finally:
+        db.close()
+
+
 def run_training_job(job_id: int) -> None:
     """Executed in a background task with its own DB session."""
     db = new_session()

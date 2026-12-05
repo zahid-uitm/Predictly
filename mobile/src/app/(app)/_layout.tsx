@@ -2,9 +2,11 @@ import { Stack } from 'expo-router';
 
 import { colors } from '@/constants/theme';
 import { useI18n } from '@/i18n';
+import { useTheme } from '@/theme';
 
 /** Signed-in area: the tab bar, plus detail screens pushed on top of it. */
 export default function AppStack() {
+  useTheme();
   const { t } = useI18n();
   return (
     <Stack

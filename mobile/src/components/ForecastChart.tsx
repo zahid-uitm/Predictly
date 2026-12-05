@@ -8,13 +8,12 @@ import { styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { formatDate, formatRM } from '@/lib/format';
+import { useTheme } from '@/theme';
 
 const HEIGHT = 230;
 // SVG text defaults to a serif face on web; match the app's sans-serif UI font.
 const FONT = Platform.OS === 'web' ? 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' : undefined;
 const PAD = { top: 14, right: 10, bottom: 26 };
-const ACTUAL = colors.text;
-const FORECAST = colors.primary;
 
 type Slot =
   | { kind: 'actual'; date: string; value: number | null }
@@ -35,6 +34,7 @@ export function ForecastChart({
   coverage: number;
   innerCoverage?: number | null;
 }) {
+  useTheme();
   const { t } = useI18n();
   const [width, onLayout] = useWidth();
   const [selected, setSelected] = useState<number | null>(null);
@@ -124,8 +124,8 @@ export function ForecastChart({
                   {kLabel(String(v))}
                 </SvgText>
               ))}
-              {band ? <Path d={band} fill={FORECAST} fillOpacity={0.14} /> : null}
-              {innerBand ? <Path d={innerBand} fill={FORECAST} fillOpacity={0.22} /> : null}
+              {band ? <Path d={band} fill={colors.primary} fillOpacity={0.14} /> : null}
+              {innerBand ? <Path d={innerBand} fill={colors.primary} fillOpacity={0.22} /> : null}
               {forecast.length > 0 && h0 > 0 ? (
                 <>
                   <Line
@@ -142,8 +142,8 @@ export function ForecastChart({
                   </SvgText>
                 </>
               ) : null}
-              <Path d={actualPath} stroke={ACTUAL} strokeWidth={2} fill="none" strokeLinejoin="round" />
-              <Path d={fcPath} stroke={FORECAST} strokeWidth={2} fill="none" strokeDasharray="6 4" strokeLinejoin="round" />
+              <Path d={actualPath} stroke={colors.text} strokeWidth={2} fill="none" strokeLinejoin="round" />
+              <Path d={fcPath} stroke={colors.primary} strokeWidth={2} fill="none" strokeDasharray="6 4" strokeLinejoin="round" />
               {slots.map((s, i) =>
                 i % labelEvery === 0 ? (
                   <SvgText
@@ -167,7 +167,7 @@ export function ForecastChart({
                       cx={x(selected!)}
                       cy={y(selValue)}
                       r={5}
-                      fill={sel.kind === 'actual' ? ACTUAL : FORECAST}
+                      fill={sel.kind === 'actual' ? colors.text : colors.primary}
                       stroke={colors.card}
                       strokeWidth={2}
                     />
@@ -213,30 +213,32 @@ export function ForecastChart({
 }
 
 function Legend({ innerCoverage }: { coverage: number; innerCoverage: number | null }) {
+  useTheme();
   const { t } = useI18n();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
       <LegendItem label={t('chart.actual')}>
-        <View style={{ width: 18, height: 2, backgroundColor: ACTUAL }} />
+        <View style={{ width: 18, height: 2, backgroundColor: colors.text }} />
       </LegendItem>
       <LegendItem label={t('chart.forecast')}>
         <Svg width={18} height={4}>
-          <Line x1={0} x2={18} y1={2} y2={2} stroke={FORECAST} strokeWidth={2} strokeDasharray="5 3" />
+          <Line x1={0} x2={18} y1={2} y2={2} stroke={colors.primary} strokeWidth={2} strokeDasharray="5 3" />
         </Svg>
       </LegendItem>
       {innerCoverage ? (
         <LegendItem label={t('chart.mostLikely')}>
-          <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.36, borderRadius: 2 }} />
+          <View style={{ width: 14, height: 10, backgroundColor: colors.primary, opacity: 0.36, borderRadius: 2 }} />
         </LegendItem>
       ) : null}
       <LegendItem label={t('chart.possible')}>
-        <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.14, borderRadius: 2 }} />
+        <View style={{ width: 14, height: 10, backgroundColor: colors.primary, opacity: 0.14, borderRadius: 2 }} />
       </LegendItem>
     </View>
   );
 }
 
 function LegendItem({ label, children }: { label: string; children: React.ReactNode }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       {children}

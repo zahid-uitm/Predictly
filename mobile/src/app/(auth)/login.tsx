@@ -10,8 +10,10 @@ import { useI18n } from '@/i18n';
 import { errorMessage } from '@/lib/format';
 import { useAppDispatch } from '@/store';
 import { startSession } from '@/store/session';
+import { useTheme } from '@/theme';
 
 export default function LoginScreen() {
+  useTheme();
   const dispatch = useAppDispatch();
   const { t } = useI18n();
   const [login, { isLoading, error }] = useLoginMutation();

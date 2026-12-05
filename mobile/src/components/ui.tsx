@@ -1,7 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,8 +16,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors, radius, space } from '@/constants/theme';
+import { colors, onPaletteChange, radius, space } from '@/constants/theme';
 import { useI18n, type Lang } from '@/i18n';
+import { FadeIn, useAppear, useReducedMotion } from '@/lib/motion';
+import { useTheme } from '@/theme';
 
 export function Screen({
   children,
@@ -27,6 +30,7 @@ export function Screen({
   refreshControl?: React.ReactElement<RefreshControlProps>;
   edges?: ('top' | 'bottom')[];
 }) {
+  useTheme();
   return (
     <SafeAreaView style={styles.safe} edges={edges}>
       <ScrollView
@@ -41,6 +45,7 @@ export function Screen({
 }
 
 export function Title({ children, subtitle }: { children: ReactNode; subtitle?: ReactNode }) {
+  useTheme();
   return (
     <View style={{ gap: 2 }}>
       <Text style={styles.title}>{children}</Text>
@@ -50,11 +55,13 @@ export function Title({ children, subtitle }: { children: ReactNode; subtitle?: 
 }
 
 export function Card({ children, title, style }: { children: ReactNode; title?: string; style?: StyleProp<ViewStyle> }) {
+  useTheme();
+  const appear = useAppear();
   return (
-    <View style={[styles.card, style]}>
+    <Animated.View style={[styles.card, style, appear]}>
       {title ? <Text style={styles.cardTitle}>{title}</Text> : null}
       {children}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -71,6 +78,7 @@ export function Button({
   loading?: boolean;
   disabled?: boolean;
 }) {
+  useTheme();
   const off = disabled || loading;
   return (
     <Pressable
@@ -87,7 +95,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'primary' ? '#fff' : colors.primary} />
+        <ActivityIndicator color={variant === 'primary' ? colors.onPrimary : colors.primary} />
       ) : (
         <Text style={[styles.buttonText, variant !== 'primary' && { color: colors.primary }]}>{label}</Text>
       )}
@@ -96,6 +104,7 @@ export function Button({
 }
 
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  useTheme();
   return (
     <View style={{ gap: space.xs }}>
       <Text style={styles.label}>{label}</Text>
@@ -104,15 +113,20 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   );
 }
 
-const BANNER = {
-  error: { bg: colors.dangerSoft, fg: colors.danger },
-  warning: { bg: colors.warningSoft, fg: colors.warning },
-  success: { bg: colors.successSoft, fg: colors.success },
-  info: { bg: colors.primarySoft, fg: colors.primary },
-};
+type Tone = 'error' | 'warning' | 'success' | 'info';
 
-export function Banner({ tone, children }: { tone: keyof typeof BANNER; children: ReactNode }) {
-  const c = BANNER[tone];
+function bannerColors(tone: Tone) {
+  return {
+    error: { bg: colors.dangerSoft, fg: colors.danger },
+    warning: { bg: colors.warningSoft, fg: colors.warning },
+    success: { bg: colors.successSoft, fg: colors.success },
+    info: { bg: colors.primarySoft, fg: colors.primary },
+  }[tone];
+}
+
+export function Banner({ tone, children }: { tone: Tone; children: ReactNode }) {
+  useTheme();
+  const c = bannerColors(tone);
   return (
     <View style={[styles.banner, { backgroundColor: c.bg }]} accessibilityRole="alert">
       <Text style={{ color: c.fg, fontSize: 14, lineHeight: 20 }}>{children}</Text>
@@ -150,6 +164,7 @@ export function Segmented<T extends string | number>({
 }
 
 export function Loading({ label }: { label?: string }) {
+  useTheme();
   const { t } = useI18n();
   return (
     <View style={{ padding: space.xl, alignItems: 'center', gap: space.sm }}>
@@ -171,7 +186,13 @@ export function Collapsible({
   children: ReactNode;
   initiallyOpen?: boolean;
 }) {
+  useTheme();
   const [open, setOpen] = useState(initiallyOpen);
+  const reduced = useReducedMotion();
+  const turn = useState(() => new Animated.Value(initiallyOpen ? 1 : 0))[0];
+  useEffect(() => {
+    Animated.timing(turn, { toValue: open ? 1 : 0, duration: reduced ? 0 : 220, useNativeDriver: true }).start();
+  }, [open, reduced, turn]);
   return (
     <View style={[styles.card, { gap: open ? space.lg : 0 }]}>
       <Pressable
@@ -184,15 +205,18 @@ export function Collapsible({
           <Text style={styles.cardTitle}>{title}</Text>
           {hint ? <Text style={styles.muted}>{hint}</Text> : null}
         </View>
-        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={22} color={colors.muted} />
+        <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
+          <Feather name="chevron-down" size={22} color={colors.muted} />
+        </Animated.View>
       </Pressable>
-      {open ? children : null}
+      {open ? <FadeIn style={{ gap: space.lg }}>{children}</FadeIn> : null}
     </View>
   );
 }
 
 /** A tappable line that opens another screen, e.g. "How accurate is this forecast? →". */
 export function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+  useTheme();
   return (
     <Pressable accessibilityRole="link" onPress={onPress} hitSlop={8} style={({ pressed }) => [{ paddingVertical: space.xs }, pressed && { opacity: 0.6 }]}>
       <Text style={{ color: colors.primary, fontSize: 15, fontWeight: '600' }}>{label}</Text>
@@ -217,6 +241,7 @@ export function LanguageSwitch() {
 
 /** A big figure with a small label, for summaries. */
 export function Figure({ label, value, sub, small }: { label: string; value: string; sub?: string; small?: boolean }) {
+  useTheme();
   return (
     <View style={{ flexGrow: 1, flexBasis: 130, gap: 2 }}>
       <Text style={styles.muted}>{label}</Text>
@@ -228,6 +253,7 @@ export function Figure({ label, value, sub, small }: { label: string; value: str
 
 /** A short bullet line. */
 export function Bullet({ children, icon = 'circle' }: { children: ReactNode; icon?: React.ComponentProps<typeof Feather>['name'] }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
       <Feather name={icon} size={icon === 'circle' ? 8 : 16} color={colors.primary} style={{ marginTop: icon === 'circle' ? 7 : 3 }} />
@@ -236,7 +262,8 @@ export function Bullet({ children, icon = 'circle' }: { children: ReactNode; ico
   );
 }
 
-export const styles = StyleSheet.create({
+const makeStyles = () =>
+  StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: space.lg, paddingBottom: space.xl * 2 },
   column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: space.lg },
@@ -262,7 +289,7 @@ export const styles = StyleSheet.create({
   buttonPrimary: { backgroundColor: colors.primary },
   buttonSecondary: { backgroundColor: colors.primarySoft },
   buttonGhost: { backgroundColor: 'transparent' },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  buttonText: { color: colors.onPrimary, fontSize: 16, fontWeight: '600' },
   label: { fontSize: 14, fontWeight: '500', color: colors.text },
   input: {
     minHeight: 48,
@@ -277,7 +304,7 @@ export const styles = StyleSheet.create({
   banner: { borderRadius: radius.md, padding: space.md },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: '#ECEEEB',
+    backgroundColor: colors.track,
     borderRadius: radius.md,
     padding: 3,
   },
@@ -285,3 +312,8 @@ export const styles = StyleSheet.create({
   segmentActive: { backgroundColor: colors.card },
   segmentText: { fontSize: 14, color: colors.muted },
 });
+
+/** Shared styles, rebuilt from the live palette whenever the theme changes. */
+export const styles = makeStyles();
+onPaletteChange(() => Object.assign(styles, makeStyles()));
+

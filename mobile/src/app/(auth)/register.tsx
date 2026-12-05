@@ -10,10 +10,12 @@ import { useI18n } from '@/i18n';
 import { errorMessage } from '@/lib/format';
 import { useAppDispatch } from '@/store';
 import { startSession } from '@/store/session';
+import { useTheme } from '@/theme';
 
 const MIN_PASSWORD = 8; // matches backend RegisterRequest
 
 export default function RegisterScreen() {
+  useTheme();
   const dispatch = useAppDispatch();
   const { t } = useI18n();
   const [register, { isLoading, error }] = useRegisterMutation();

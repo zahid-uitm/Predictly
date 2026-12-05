@@ -6,10 +6,9 @@ import { colors, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { formatRM } from '@/lib/format';
 import { factorLabel } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 /** Diverging pair: up = brand teal, down = amber. Direction is always also given by the +/- sign in text. */
-export const UP = colors.primary;
-export const DOWN = colors.accent;
 
 export function signedRM(v: number, decimals = 0): string {
   const s = formatRM(Math.abs(v), decimals);
@@ -37,6 +36,7 @@ export function RangeBar({
   coverage: number;
   innerCoverage?: number | null;
 }) {
+  useTheme();
   const { t } = useI18n();
   const pad = (upper - lower) * 0.08 || 1;
   const lo = Math.max(lower - pad, 0);
@@ -60,7 +60,7 @@ export function RangeBar({
             top: 8,
             height: 18,
             borderRadius: 4,
-            backgroundColor: UP,
+            backgroundColor: colors.primary,
             opacity: 0.18,
           }}
         />
@@ -73,7 +73,7 @@ export function RangeBar({
               top: 8,
               height: 18,
               borderRadius: 4,
-              backgroundColor: UP,
+              backgroundColor: colors.primary,
               opacity: 0.42,
             }}
           />
@@ -111,9 +111,10 @@ export function RangeBar({
 }
 
 function Legend({ swatchOpacity, children }: { swatchOpacity: number; children: React.ReactNode }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-      <View style={{ width: 14, height: 10, borderRadius: 2, backgroundColor: UP, opacity: swatchOpacity }} />
+      <View style={{ width: 14, height: 10, borderRadius: 2, backgroundColor: colors.primary, opacity: swatchOpacity }} />
       <Text style={[styles.muted, { fontSize: 13, flex: 1 }]}>{children}</Text>
     </View>
   );
@@ -138,6 +139,7 @@ export function Waterfall({
   total: number;
   totalLabel?: string;
 }) {
+  useTheme();
   const { t } = useI18n();
   const sorted = [...contributions].map((c) => ({ ...c, label: factorLabel(c.key, c.label) })).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   const shown = sorted.slice(0, MAX_ROWS);
@@ -172,7 +174,7 @@ export function Waterfall({
                 height: 12,
                 top: 4,
                 borderRadius: 3,
-                backgroundColor: r.value >= 0 ? UP : DOWN,
+                backgroundColor: r.value >= 0 ? colors.primary : colors.accent,
               }}
             />
           </WaterRow>
@@ -198,6 +200,7 @@ function WaterRow({
   bold?: boolean;
   muted?: boolean;
 }) {
+  useTheme();
   return (
     <View style={{ gap: 4 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm }}>
@@ -206,7 +209,7 @@ function WaterRow({
         </Text>
         <Text style={[styles.body, { fontSize: 14, fontWeight: bold ? '700' : '600' }]}>{value}</Text>
       </View>
-      <View style={{ height: 20, backgroundColor: '#F1F3F0', borderRadius: 4 }}>{children}</View>
+      <View style={{ height: 20, backgroundColor: colors.trackSoft, borderRadius: 4 }}>{children}</View>
     </View>
   );
 }
@@ -234,6 +237,7 @@ export function DivergingBars({
 }: {
   rows: { key: string; label: string; sublabel?: string; value: number; valueText: string }[];
 }) {
+  useTheme();
   const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
   return (
     <View style={{ gap: space.md }}>
@@ -257,7 +261,7 @@ export function DivergingBars({
                   height: 8,
                   borderRadius: 3,
                   width: `${Math.max(w, 0.8)}%`,
-                  backgroundColor: r.value >= 0 ? UP : DOWN,
+                  backgroundColor: r.value >= 0 ? colors.primary : colors.accent,
                   ...(r.value >= 0 ? { left: '50%' } : { right: '50%' }),
                 }}
               />

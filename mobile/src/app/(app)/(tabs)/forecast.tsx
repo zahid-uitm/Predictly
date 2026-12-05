@@ -14,10 +14,12 @@ import { summarise } from '@/lib/forecastSummary';
 import { errorMessage, formatDate, formatDayDate, formatRM, pct0 } from '@/lib/format';
 import { modelName } from '@/lib/models';
 import { holidayName } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 const HORIZONS = [7, 14, 30];
 
 export default function ForecastScreen() {
+  useTheme();
   const { t } = useI18n();
   const evaluation = useEvaluationQuery();
   const maxH = evaluation.data?.max_horizon ?? 14;
@@ -72,6 +74,7 @@ function ForecastBody({
   onHorizon: (h: number) => void;
   maxH: number;
 }) {
+  useTheme();
   const { t } = useI18n();
   const s = summarise(f.forecast);
   const first = f.forecast[0]?.date;
@@ -156,6 +159,7 @@ function ForecastBody({
 }
 
 function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last: boolean }) {
+  useTheme();
   const { t } = useI18n();
   const lo = p.lower_50 ?? p.lower;
   const hi = p.upper_50 ?? p.upper;
@@ -190,6 +194,7 @@ function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last:
 }
 
 function Tag({ icon, text }: { icon: React.ComponentProps<typeof Feather>['name']; text: string }) {
+  useTheme();
   return (
     <View
       style={{

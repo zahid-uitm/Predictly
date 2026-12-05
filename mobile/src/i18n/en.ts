@@ -335,7 +335,7 @@ export const en = {
   'imp.subtitle': 'Bring in your sales from your POS system.',
   'imp.current': 'Your current data',
   'imp.records': '{n} sales records',
-  'imp.done': 'Uploaded {n} sales records ({start} – {end}). Predictly is now learning your sales patterns.',
+  'imp.done': 'Uploaded {n} sales records ({start} – {end}).',
   'imp.goHome': 'Go to Home',
   'imp.uploadTitle': 'Upload a sales file',
   'imp.choose': 'Choose file',
@@ -485,6 +485,16 @@ export const en = {
   'hol.Awal Muharram': 'Awal Muharram',
   'hol.Maulidur Rasul': 'Maulidur Rasul',
   'hol.Deepavali': 'Deepavali',
+  // ---------------------------------------------------------------- appearance and motion
+  'theme.label': 'Appearance',
+  'theme.system': 'System',
+  'theme.light': 'Light',
+  'theme.dark': 'Dark',
+  'theme.note': '“System” follows your phone’s light or dark setting.',
+  'splash.tagline': 'Know your sales. Plan ahead.',
+  'train.explain': 'Predictly is testing several forecasting methods on your past sales and keeping the most accurate one.',
+  'train.elapsed': '{time} so far',
+  'train.justDone': 'Your forecast is ready!',
 } as const;
 
 export type TKey = keyof typeof en;

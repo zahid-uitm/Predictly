@@ -7,9 +7,10 @@ import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { formatDate, formatRM } from '@/lib/format';
 import { weekdayShort } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 export const Y_LABEL_WIDTH = 44;
-export const axisText = { color: colors.muted, fontSize: 11 };
+export const axisText = () => ({ color: colors.muted, fontSize: 11 });
 
 /** Compact RM axis label: 1250 -> "1.3k". */
 export function kLabel(label: string): string {
@@ -36,7 +37,7 @@ function xLabel(text: string, spacing: number, first: boolean) {
     : { width: X_LABEL_WIDTH, marginLeft: spacing / 2 - X_LABEL_WIDTH / 2, textAlign: 'center' as const };
   function XLabel() {
     return (
-      <Text style={[axisText, style]}>
+      <Text style={[axisText(), style]}>
         {text}
       </Text>
     );
@@ -51,19 +52,20 @@ export function useWidth(): [number, (e: LayoutChangeEvent) => void] {
 }
 
 export function Tooltip({ title, value, detail }: { title: string; value: string; detail?: string }) {
+  useTheme();
   return (
     <View
       style={{
-        backgroundColor: colors.text,
+        backgroundColor: colors.tooltipBg,
         borderRadius: radius.sm,
         paddingHorizontal: space.sm,
         paddingVertical: 6,
         minWidth: 96,
       }}
     >
-      <Text style={{ color: '#D5DAD7', fontSize: 11 }}>{title}</Text>
-      <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>{value}</Text>
-      {detail ? <Text style={{ color: '#D5DAD7', fontSize: 11 }}>{detail}</Text> : null}
+      <Text style={{ color: colors.tooltipMuted, fontSize: 11 }}>{title}</Text>
+      <Text style={{ color: colors.tooltipText, fontSize: 13, fontWeight: '600' }}>{value}</Text>
+      {detail ? <Text style={{ color: colors.tooltipMuted, fontSize: 11 }}>{detail}</Text> : null}
     </View>
   );
 }
@@ -80,6 +82,7 @@ export function DailyLineChart({
   formatValue?: (v: number) => string;
   label?: string;
 }) {
+  useTheme();
   const { t } = useI18n();
   const [width, onLayout] = useWidth();
   const open = points.filter((p): p is { date: string; value: number } => p.value != null);
@@ -118,7 +121,7 @@ export function DailyLineChart({
           {...axis}
           yAxisLabelWidth={Y_LABEL_WIDTH}
           formatYLabel={kLabel}
-          yAxisTextStyle={axisText}
+          yAxisTextStyle={axisText()}
           yAxisThickness={0}
           xAxisThickness={1}
           xAxisColor={colors.border}
@@ -157,6 +160,7 @@ export function WeekdayChart({
   formatValue?: (v: number) => string;
   label?: string;
 }) {
+  useTheme();
   const { t } = useI18n();
   const [width, onLayout] = useWidth();
   const plotWidth = Math.max(width - Y_LABEL_WIDTH - 8, 0);
@@ -181,8 +185,8 @@ export function WeekdayChart({
           {...axis}
           yAxisLabelWidth={Y_LABEL_WIDTH}
           formatYLabel={kLabel}
-          yAxisTextStyle={axisText}
-          xAxisLabelTextStyle={axisText}
+          yAxisTextStyle={axisText()}
+          xAxisLabelTextStyle={axisText()}
           yAxisThickness={0}
           xAxisThickness={1}
           xAxisColor={colors.border}
@@ -206,6 +210,7 @@ export function ShareBars({
 }: {
   rows: { key: string; label: string; sublabel?: ReactNode; value: string; share: number; onPress?: () => void }[];
 }) {
+  useTheme();
   const max = Math.max(...rows.map((r) => r.share), 1);
   return (
     <View style={{ gap: space.md }}>
@@ -229,7 +234,7 @@ export function ShareBars({
               <Text style={[styles.muted, { fontSize: 12 }]}>{r.share.toFixed(1)}%</Text>
             </View>
           </View>
-          <View style={{ height: 6, borderRadius: 3, backgroundColor: '#ECEEEB' }}>
+          <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.track }}>
             <View
               style={{
                 height: 6,

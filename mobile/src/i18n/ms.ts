@@ -337,7 +337,7 @@ export const ms: Record<TKey, string> = {
   'imp.subtitle': 'Masukkan jualan daripada sistem POS anda.',
   'imp.current': 'Data semasa anda',
   'imp.records': '{n} rekod jualan',
-  'imp.done': '{n} rekod jualan dimuat naik ({start} – {end}). Predictly sedang mempelajari corak jualan anda.',
+  'imp.done': '{n} rekod jualan dimuat naik ({start} – {end}).',
   'imp.goHome': 'Pergi ke Utama',
   'imp.uploadTitle': 'Muat naik fail jualan',
   'imp.choose': 'Pilih fail',
@@ -487,4 +487,14 @@ export const ms: Record<TKey, string> = {
   'hol.Awal Muharram': 'Awal Muharram',
   'hol.Maulidur Rasul': 'Maulidur Rasul',
   'hol.Deepavali': 'Deepavali',
+  // ---------------------------------------------------------------- appearance and motion
+  'theme.label': 'Paparan',
+  'theme.system': 'Sistem',
+  'theme.light': 'Cerah',
+  'theme.dark': 'Gelap',
+  'theme.note': '“Sistem” mengikut tetapan cerah atau gelap telefon anda.',
+  'splash.tagline': 'Kenali jualan anda. Rancang awal.',
+  'train.explain': 'Predictly sedang menguji beberapa kaedah ramalan pada jualan lepas anda dan memilih yang paling tepat.',
+  'train.elapsed': '{time} setakat ini',
+  'train.justDone': 'Ramalan anda sudah siap!',
 };

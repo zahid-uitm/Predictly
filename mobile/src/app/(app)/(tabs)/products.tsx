@@ -9,8 +9,10 @@ import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from 
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber, formatPct, formatRM } from '@/lib/format';
+import { useTheme } from '@/theme';
 
 export default function ProductsScreen() {
+  useTheme();
   const { t } = useI18n();
   const PERIODS = [
     { label: t('common.days7'), value: 7 },
@@ -98,6 +100,7 @@ export default function ProductsScreen() {
 }
 
 function ProductRow({ p, days, last }: { p: ProductItem; days: number; last: boolean }) {
+  useTheme();
   const { t } = useI18n();
   const up = p.growth_pct != null && p.growth_pct > 0;
   const down = p.growth_pct != null && p.growth_pct < 0;

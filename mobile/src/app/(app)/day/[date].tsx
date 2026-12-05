@@ -11,8 +11,10 @@ import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatDayDate, formatRM, weekdayLong } from '@/lib/format';
 import { modelTechName } from '@/lib/models';
 import { calendarLabel, holidayName } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 export default function DayExplanationScreen() {
+  useTheme();
   const { t } = useI18n();
   const params = useLocalSearchParams<{ date: string; horizon?: string }>();
   const date = String(params.date);
@@ -46,6 +48,7 @@ export default function DayExplanationScreen() {
 }
 
 function Body({ e, day }: { e: Explanation; day: DayExplanation }) {
+  useTheme();
   const { t } = useI18n();
   const tech =
     e.method === 'shap' ? t('day.techShap') : e.method === 'sarimax_effects' ? t('day.techSarimax') : t('day.techSimple');
@@ -94,6 +97,7 @@ function Body({ e, day }: { e: Explanation; day: DayExplanation }) {
 }
 
 function Why({ e, day }: { e: Explanation; day: DayExplanation }) {
+  useTheme();
   const { t } = useI18n();
   if ((e.method === 'shap' || e.method === 'sarimax_effects') && day.base) {
     const effects = Object.entries(day.calendar_effects_pct ?? {});

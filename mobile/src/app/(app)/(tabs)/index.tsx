@@ -19,10 +19,13 @@ import { Banner, Bullet, Button, Card, Figure, LinkRow, Loading, Screen, Segment
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { summarise } from '@/lib/forecastSummary';
+import { useCountUp } from '@/lib/motion';
 import { errorMessage, formatDate, formatDayDate, formatNumber, formatPct, formatRM, pct0 } from '@/lib/format';
 import { weekdayShort } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 export default function HomeScreen() {
+  useTheme();
   const { t } = useI18n();
   const [days, setDays] = useState(30);
   const me = useMeQuery();
@@ -144,6 +147,7 @@ export default function HomeScreen() {
 
 /** First-time view: what Predictly does and how to start, in three steps. */
 function Welcome() {
+  useTheme();
   const { t } = useI18n();
   const [loadDemo, demo] = useLoadDemoMutation();
   const steps = [
@@ -191,6 +195,7 @@ function Welcome() {
 
 /** The most useful thing for planning: what the coming week looks like. */
 function NextWeek() {
+  useTheme();
   const { t } = useI18n();
   const forecast = useForecastQuery({ horizon: 7 });
   const s = forecast.data ? summarise(forecast.data.forecast) : null;
@@ -204,7 +209,7 @@ function NextWeek() {
       {s ? (
         <>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-            <Figure label={t('home.weekTotal')} value={formatRM(s.total)} />
+            <CountUpFigure label={t('home.weekTotal')} value={s.total} />
             <Figure label={t('home.weekBusiest')} value={formatDayDate(s.busiest.date)} small sub={formatRM(s.busiest.yhat)} />
             <Figure label={t('home.weekQuietest')} value={formatDayDate(s.quietest.date)} small sub={formatRM(s.quietest.yhat)} />
           </View>
@@ -222,8 +227,14 @@ function NextWeek() {
   );
 }
 
+function CountUpFigure({ label, value }: { label: string; value: number }) {
+  const shown = useCountUp(value);
+  return <Figure label={label} value={formatRM(shown)} />;
+}
+
 /** Three or four plain sentences an owner can act on. */
 function Highlights({ o, trend, products }: { o: Overview; trend?: SalesTrend; products?: Products }) {
+  useTheme();
   const { t } = useI18n();
   const lines: string[] = [];
   const g = o.growth_pct?.avg_daily_revenue;
@@ -259,19 +270,19 @@ function weekdayLong(short: string, t: ReturnType<typeof useI18n>['t']): string 
   return i == null ? weekdayShort(short) : t(`wdl.${i}` as 'wdl.0');
 }
 
-type KpiDef = { label: string; value: string; growth: number | null | undefined };
+type KpiDef = { label: string; num: number | null | undefined; fmt: (v: number) => string; growth: number | null | undefined };
 
 function KpiGrid({ o }: { o: Overview }) {
   const { t } = useI18n();
   const k: Kpis = o.kpis;
   const g = o.growth_pct;
   const items: KpiDef[] = [
-    { label: t('kpi.sales'), value: formatRM(k.revenue), growth: g?.revenue },
-    { label: t('kpi.avgDay'), value: formatRM(k.avg_daily_revenue), growth: g?.avg_daily_revenue },
-    { label: t('kpi.items'), value: formatNumber(k.quantity), growth: g?.quantity },
+    { label: t('kpi.sales'), num: k.revenue, fmt: (v) => formatRM(v), growth: g?.revenue },
+    { label: t('kpi.avgDay'), num: k.avg_daily_revenue, fmt: (v) => formatRM(v), growth: g?.avg_daily_revenue },
+    { label: t('kpi.items'), num: k.quantity, fmt: (v) => formatNumber(v), growth: g?.quantity },
     k.transactions != null
-      ? { label: t('kpi.avgBill'), value: formatRM(k.avg_order_value, 2), growth: g?.avg_order_value }
-      : { label: t('kpi.daysOpen'), value: formatNumber(k.open_days), growth: null },
+      ? { label: t('kpi.avgBill'), num: k.avg_order_value, fmt: (v) => formatRM(v, 2), growth: g?.avg_order_value }
+      : { label: t('kpi.daysOpen'), num: k.open_days, fmt: (v) => formatNumber(v), growth: null },
   ];
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
@@ -282,7 +293,10 @@ function KpiGrid({ o }: { o: Overview }) {
   );
 }
 
-function KpiCard({ label, value, growth }: KpiDef) {
+function KpiCard({ label, num, fmt, growth }: KpiDef) {
+  const shown = useCountUp(num);
+  const value = shown == null ? '–' : fmt(shown);
+  useTheme();
   const up = growth != null && growth > 0;
   const down = growth != null && growth < 0;
   // Direction is carried by the arrow and the sign, not by colour alone.

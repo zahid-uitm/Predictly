@@ -10,12 +10,14 @@ import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from 
 import { colors, space } from '@/constants/theme';
 import { t, useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber, formatPct, formatRM } from '@/lib/format';
+import { useTheme } from '@/theme';
 
 const PERIOD_DAYS = [30, 90, 365];
 
 const units = (v: number) => t('home.sold', { n: formatNumber(v, v < 10 && v % 1 !== 0 ? 1 : 0) });
 
 export default function ProductDetailScreen() {
+  useTheme();
   const { t } = useI18n();
   const params = useLocalSearchParams<{ id: string; days?: string }>();
   const id = String(params.id);
@@ -46,6 +48,7 @@ export default function ProductDetailScreen() {
 }
 
 function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v: number) => void }) {
+  useTheme();
   const { t } = useI18n();
   const PERIODS = [
     { label: t('common.days30'), value: 30 },
@@ -109,6 +112,7 @@ function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v:
 }
 
 function Kpi({ label, value, growth }: { label: string; value: string; growth?: number | null }) {
+  useTheme();
   const up = growth != null && growth > 0;
   const down = growth != null && growth < 0;
   const tone = up ? colors.success : down ? colors.danger : colors.muted;
@@ -131,6 +135,7 @@ function Kpi({ label, value, growth }: { label: string; value: string; growth?: 
 }
 
 function Fact({ icon, text }: { icon: React.ComponentProps<typeof Feather>['name']; text: string }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
       <Feather name={icon} size={16} color={colors.primary} />

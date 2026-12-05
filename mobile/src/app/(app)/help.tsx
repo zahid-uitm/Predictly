@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { Bullet, Card, Screen, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { useI18n, type TKey } from '@/i18n';
+import { useTheme } from '@/theme';
 
 type IconName = React.ComponentProps<typeof Feather>['name'];
 
@@ -18,6 +19,7 @@ const SECTIONS: { icon: IconName; title: TKey; body: TKey }[] = [
 
 /** "How Predictly works": a short plain-language guide for owners. */
 export default function HelpScreen() {
+  useTheme();
   const { t } = useI18n();
   return (
     <Screen edges={['bottom']}>

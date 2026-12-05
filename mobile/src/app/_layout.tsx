@@ -1,56 +1,79 @@
-import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
-import { Loading } from '@/components/ui';
-import { I18nProvider, useI18n } from '@/i18n';
+import { Splash } from '@/components/Splash';
 import { colors } from '@/constants/theme';
+import { I18nProvider, useI18n } from '@/i18n';
 import { store, useAppDispatch, useAppSelector } from '@/store';
 import { restoreSession } from '@/store/session';
+import { ThemeModeProvider, useTheme } from '@/theme';
 
 function RootNavigator() {
+  const { scheme, ready: themeReady } = useTheme();
   const dispatch = useAppDispatch();
   const status = useAppSelector((s) => s.auth.status);
-  const { ready, t } = useI18n();
+  const { ready: langReady } = useI18n();
+  const [splashDone, setSplashDone] = useState(false);
 
   useEffect(() => {
     dispatch(restoreSession());
   }, [dispatch]);
 
-  if (status === 'loading' || !ready) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg }}>
-        <Loading label={t('auth.starting')} />
-      </View>
-    );
-  }
-
+  const appReady = status !== 'loading' && langReady && themeReady;
   const signedIn = status === 'signedIn';
-  // Client-side gating only; the API enforces auth and per-business isolation.
+
+  // Headers, tab bar and screen backgrounds of the navigator follow the app's palette.
+  const navTheme = useMemo(() => {
+    const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.primary,
+        background: colors.bg,
+        card: colors.card,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.accent,
+      },
+    };
+  }, [scheme]);
+
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-      <Stack.Protected guard={signedIn}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
-      <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-    </Stack>
+    <ThemeProvider value={navTheme}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {appReady ? (
+          // Client-side gating only; the API enforces auth and per-business isolation.
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+            <Stack.Protected guard={signedIn}>
+              <Stack.Screen name="(app)" />
+            </Stack.Protected>
+            <Stack.Protected guard={!signedIn}>
+              <Stack.Screen name="(auth)" />
+            </Stack.Protected>
+          </Stack>
+        ) : null}
+        {!splashDone ? <Splash ready={appReady} onFinish={() => setSplashDone(true)} /> : null}
+      </View>
+    </ThemeProvider>
   );
 }
 
 export default function RootLayout() {
   return (
     <Provider store={store}>
-      <I18nProvider>
-        <SafeAreaProvider>
-          <StatusBar style="dark" />
-          <RootNavigator />
-        </SafeAreaProvider>
-      </I18nProvider>
+      <ThemeModeProvider>
+        <I18nProvider>
+          <SafeAreaProvider>
+            <RootNavigator />
+          </SafeAreaProvider>
+        </I18nProvider>
+      </ThemeModeProvider>
     </Provider>
   );
 }

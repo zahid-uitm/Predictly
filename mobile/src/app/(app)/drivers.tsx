@@ -11,10 +11,12 @@ import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatRM, pct0 } from '@/lib/format';
 import { modelTechName } from '@/lib/models';
 import { factorLabel, weekdayShort } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 const pctText = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(0)}%`;
 
 export default function DriversScreen() {
+  useTheme();
   const { t } = useI18n();
   const q = useDriversQuery();
   const [retrain, retrainState] = useRetrainMutation();
@@ -55,6 +57,7 @@ export default function DriversScreen() {
 }
 
 function Body({ d }: { d: SalesDrivers }) {
+  useTheme();
   const { t } = useI18n();
   const events = [...d.events].sort((a, b) => Math.abs(b.avg_effect_rm) - Math.abs(a.avg_effect_rm));
   return (

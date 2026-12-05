@@ -9,6 +9,7 @@ import { colors, radius, space } from '@/constants/theme';
 import { useI18n, type TKey } from '@/i18n';
 import { errorMessage, formatDate, formatRM } from '@/lib/format';
 import { isBaseline, modelAbout, modelName, modelTechName, tierLabel } from '@/lib/models';
+import { useTheme } from '@/theme';
 
 const pct = (v: number | null | undefined, d = 0) => (v == null ? '–' : `${(v * 100).toFixed(d)}%`);
 
@@ -22,6 +23,7 @@ function verdict(wape: number | null | undefined): { key: TKey; tone: string; bg
 }
 
 export default function ModelEvaluationScreen() {
+  useTheme();
   const { t } = useI18n();
   const q = useEvaluationQuery();
   return (
@@ -46,6 +48,7 @@ export default function ModelEvaluationScreen() {
 }
 
 function Body({ e }: { e: Evaluation }) {
+  useTheme();
   const { t } = useI18n();
   const H = e.max_horizon;
   const long = `h1_${H}`;
@@ -95,8 +98,8 @@ function Body({ e }: { e: Evaluation }) {
         <Section title={t('acc.tested')}>
           <Timeline
             rows={[
-              { label: t('acc.training'), start: p.train_start, end: p.train_end, tone: colors.border },
-              { label: t('acc.validation'), start: p.val_start, end: p.val_end, tone: '#9CC9C2' },
+              { label: t('acc.training'), start: p.train_start, end: p.train_end, tone: colors.barMuted },
+              { label: t('acc.validation'), start: p.val_start, end: p.val_end, tone: colors.validation },
               { label: t('acc.test'), start: p.test_start, end: p.test_end, tone: colors.primary },
             ]}
           />
@@ -131,6 +134,7 @@ function Body({ e }: { e: Evaluation }) {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
+  useTheme();
   return (
     <View style={{ gap: space.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.lg }}>
       <Text style={[styles.body, { fontWeight: '600' }]}>{title}</Text>
@@ -140,6 +144,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function RangeReliability({ e }: { e: Evaluation }) {
+  useTheme();
   const { t } = useI18n();
   const coverage = e.interval_coverage?.test?.coverage;
   const target = e.intervals.coverage;
@@ -162,6 +167,7 @@ const ratioPct = (r: number) => `${r >= 1 ? '+' : '−'}${Math.abs((r - 1) * 100
 
 /** How far actual sales landed from the forecast, by how far ahead the forecast was made. */
 function RangeWidening({ e }: { e: Evaluation }) {
+  useTheme();
   const { t } = useI18n();
   const rows = e.intervals.buckets
     .filter(([lo]) => lo <= e.max_horizon)
@@ -198,6 +204,7 @@ function RangeWidening({ e }: { e: Evaluation }) {
 }
 
 function BaselineVerdict({ e, test, baseline }: { e: Evaluation; test?: Metrics; baseline?: Metrics }) {
+  useTheme();
   const { t } = useI18n();
   const name = modelName(e.best_baseline.name);
   if (e.tier === 'small') return <Text style={styles.muted}>{t('acc.small')}</Text>;
@@ -216,6 +223,7 @@ function BaselineVerdict({ e, test, baseline }: { e: Evaluation; test?: Metrics;
 }
 
 function BiasNote({ m }: { m?: Metrics }) {
+  useTheme();
   const { t } = useI18n();
   if (!m || m.bias == null || m.mae == null) return null;
   if (Math.abs(m.bias) < 0.25 * m.mae) return <Text style={styles.muted}>{t('acc.noBias')}</Text>;
@@ -227,6 +235,7 @@ function BiasNote({ m }: { m?: Metrics }) {
 }
 
 function CandidateBars({ e, metric }: { e: Evaluation; metric: string }) {
+  useTheme();
   const { t } = useI18n();
   const rows = Object.entries(e.candidates)
     .map(([id, c]) => ({ id, val: c.validation?.[metric]?.wape ?? null, test: c.test?.[metric]?.wape ?? null }))
@@ -256,17 +265,18 @@ function CandidateBars({ e, metric }: { e: Evaluation; metric: string }) {
 }
 
 function Bar({ label, value, max, strong }: { label: string; value: number | null; max: number; strong: boolean }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
       <Text style={[styles.muted, { width: 84, fontSize: 12 }]}>{label}</Text>
-      <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: '#ECEEEB' }}>
+      <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.track }}>
         {value != null ? (
           <View
             style={{
               width: `${Math.max((value / max) * 100, 2)}%`,
               height: 8,
               borderRadius: 4,
-              backgroundColor: strong ? colors.primary : '#9AA39E',
+              backgroundColor: strong ? colors.primary : colors.barMuted,
             }}
           />
         ) : null}
@@ -277,6 +287,7 @@ function Bar({ label, value, max, strong }: { label: string; value: number | nul
 }
 
 function Timeline({ rows }: { rows: { label: string; start: string; end: string; tone: string }[] }) {
+  useTheme();
   const ms = (iso: string) => new Date(`${iso}T00:00:00Z`).getTime();
   const lo = ms(rows[0].start);
   const span = Math.max(ms(rows[rows.length - 1].end) - lo, 1);
@@ -301,6 +312,7 @@ function Timeline({ rows }: { rows: { label: string; start: string; end: string;
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
       <Text style={[styles.muted, { flexShrink: 0 }]}>{label}</Text>

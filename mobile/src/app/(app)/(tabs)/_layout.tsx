@@ -4,6 +4,7 @@ import type { ColorValue } from 'react-native';
 
 import { colors } from '@/constants/theme';
 import { useI18n } from '@/i18n';
+import { useTheme } from '@/theme';
 
 type IconName = React.ComponentProps<typeof Feather>['name'];
 
@@ -15,6 +16,7 @@ function icon(name: IconName) {
 }
 
 export default function AppTabs() {
+  useTheme();
   const { t } = useI18n();
   return (
     <Tabs

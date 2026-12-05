@@ -11,6 +11,7 @@ import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber } from '@/lib/format';
 import { pickCsv } from '@/lib/pickCsv';
 import { issueMessage } from '@/lib/serverText';
+import { useTheme } from '@/theme';
 
 const MAX_ISSUES_SHOWN = 20;
 
@@ -21,6 +22,7 @@ function reportFromError(err: unknown): ImportResponse | null {
 }
 
 export default function ImportScreen() {
+  useTheme();
   const { t } = useI18n();
   const { data: datasets } = useDatasetsQuery();
   const [importDataset, importState] = useImportDatasetMutation();
@@ -200,6 +202,7 @@ export default function ImportScreen() {
 }
 
 function Step({ n, text }: { n: number; text: string }) {
+  useTheme();
   return (
     <View style={{ flexDirection: 'row', gap: space.md }}>
       <View
@@ -220,6 +223,7 @@ function Step({ n, text }: { n: number; text: string }) {
 }
 
 function ColumnGuide() {
+  useTheme();
   const { t } = useI18n();
   const cols = [
     { name: 'date', about: t('imp.colDate') },
@@ -260,6 +264,7 @@ const EXAMPLE = [
 ];
 
 function Example() {
+  useTheme();
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
       <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, minWidth: '100%' }}>
@@ -278,7 +283,7 @@ function Example() {
                 key={j}
                 style={{
                   flex: 1,
-                  minWidth: j === 0 ? 84 : 70,
+                  minWidth: j === 0 ? 84 : j === 1 ? 82 : 66,
                   paddingHorizontal: 8,
                   paddingVertical: 6,
                   fontSize: 12,
@@ -297,6 +302,7 @@ function Example() {
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  useTheme();
   return (
     <View style={{ minWidth: 120 }}>
       <Text style={styles.muted}>{label}</Text>
@@ -306,6 +312,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function IssueList({ report }: { report: ImportResponse }) {
+  useTheme();
   const { t } = useI18n();
   const shown = report.issues.slice(0, MAX_ISSUES_SHOWN);
   const total = report.summary.error_count + report.summary.warning_count;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import traceback
 from datetime import datetime, timezone
 
@@ -86,7 +87,15 @@ def run_training_job(job_id: int) -> None:
             log.error("Training job %s failed: %s\n%s", job_id, exc, traceback.format_exc())
             job.status, job.error = "failed", str(exc)[:2000]
         job.finished_at = datetime.now(timezone.utc)
-        db.commit()
+        try:
+            db.commit()
+        except Exception as exc:  # never leave the job stuck as "running" when saving fails
+            log.error("Training job %s could not be saved: %s\n%s", job_id, exc, traceback.format_exc())
+            db.rollback()
+            db.execute(update(TrainedModel).where(TrainedModel.id == job_id).values(
+                status="failed", error="Training finished but the result could not be saved. Retrain to try again.",
+                is_active=False, finished_at=datetime.now(timezone.utc)))
+            db.commit()
     finally:
         db.close()
 
@@ -151,7 +160,18 @@ def _public_meta(meta: dict) -> dict:
     keys = ["synthetic_data", "target", "tier", "selected", "feature_set", "data_range", "max_horizon",
             "evaluation_plan", "candidates", "validation", "test", "best_baseline", "intervals", "intervals_50",
             "interval_coverage", "drivers", "products", "unusual_periods", "drift", "recent_history"]
-    return {k: meta.get(k) for k in keys}
+    return _json_safe({k: meta.get(k) for k in keys})
+
+
+def _json_safe(v):
+    """Replace NaN / Infinity (not valid JSON; Postgres rejects them) with None, recursively."""
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, dict):
+        return {k: _json_safe(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_json_safe(x) for x in v]
+    return v
 
 
 def active_model(db: Session, business_id: int) -> TrainedModel | None:

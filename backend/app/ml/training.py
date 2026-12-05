@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 from app.ml.backtest import BacktestResult, EvaluationPlan, rolling_origin
@@ -91,6 +92,9 @@ def train_series(y: pd.Series, log: Callable[[str], None] = lambda _: None) -> t
             val[name] = rolling_origin(y, f, H, val_o, exog=exog, period="val")
         except Exception as exc:  # a failing candidate must not break training
             log(f"candidate {name} failed: {exc}")
+    for name in [n for n, r in val.items() if np.isinf(r.predictions["y_pred"].to_numpy(dtype=float)).any()]:
+        log(f"candidate {name} failed: unstable forecasts (infinite values)")  # e.g. SARIMA diverging far ahead
+        del val[name]
     if not val:
         raise RuntimeError("All candidate models failed during validation.")
     val_tbl = {n: {"h1_7": _lead(r, 7), f"h1_{H}": _lead(r, H)} for n, r in val.items()}

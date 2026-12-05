@@ -1,32 +1,23 @@
-import Feather from '@expo/vector-icons/Feather';
-import { Tabs } from 'expo-router';
-import type { ColorValue } from 'react-native';
+import { Stack } from 'expo-router';
 
 import { colors } from '@/constants/theme';
 
-type IconName = React.ComponentProps<typeof Feather>['name'];
-
-function icon(name: IconName) {
-  function TabIcon({ color, size }: { color: ColorValue; size: number }) {
-    return <Feather name={name} color={color as string} size={size} />;
-  }
-  return TabIcon;
-}
-
-export default function AppTabs() {
+/** Signed-in area: the tab bar, plus detail screens pushed on top of it. */
+export default function AppStack() {
   return (
-    <Tabs
+    <Stack
       screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        sceneStyle: { backgroundColor: colors.bg },
+        contentStyle: { backgroundColor: colors.bg },
+        headerStyle: { backgroundColor: colors.bg },
+        headerTintColor: colors.primary,
+        headerTitleStyle: { color: colors.text, fontWeight: '600' },
+        headerShadowVisible: false,
+        headerBackButtonDisplayMode: 'minimal',
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Dashboard', tabBarIcon: icon('bar-chart-2') }} />
-      <Tabs.Screen name="import" options={{ title: 'Import', tabBarIcon: icon('upload') }} />
-      <Tabs.Screen name="account" options={{ title: 'Account', tabBarIcon: icon('user') }} />
-    </Tabs>
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
+      <Stack.Screen name="model" options={{ title: 'Forecast accuracy' }} />
+    </Stack>
   );
 }

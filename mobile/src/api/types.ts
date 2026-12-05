@@ -121,3 +121,92 @@ export interface PickedFile {
   mimeType?: string | null;
   file?: File;
 }
+
+export interface ProductDetailKpis {
+  quantity: number;
+  revenue: number;
+  avg_daily_quantity: number | null;
+  avg_price: number | null;
+  revenue_share_pct: number | null;
+  open_days?: number;
+  days_sold?: number;
+  revenue_rank?: number | null;
+  products_in_period?: number;
+}
+
+export interface ProductDetail {
+  product_id: string;
+  product_name: string | null;
+  category: string | null;
+  unit_price: number | null;
+  period: { start: string; end: string; days: number };
+  previous_period: { start: string; end: string };
+  first_sold: string;
+  last_sold: string;
+  kpis: ProductDetailKpis;
+  previous_kpis: ProductDetailKpis | null;
+  growth_pct: { quantity: number | null; revenue: number | null; avg_daily_quantity: number | null } | null;
+  daily: { date: string; quantity: number | null; net_sales: number | null }[];
+  weekday_profile: { day: string; avg_quantity: number }[];
+}
+
+export interface ForecastPoint {
+  date: string;
+  h: number;
+  yhat: number;
+  lower: number;
+  upper: number;
+  holiday: string | null;
+  low_confidence: boolean;
+}
+
+export interface Forecast {
+  model: { artifact_id: string; name: string; trained_at: string | null; data_end: string; synthetic_data: boolean };
+  horizon: number;
+  unit: string;
+  history: { date: string; actual: number | null }[];
+  forecast: ForecastPoint[];
+  total_yhat: number;
+  interval: { coverage: number; method: string; test_coverage: number | null };
+  warnings: string[];
+}
+
+export interface Metrics {
+  mae: number | null;
+  rmse: number | null;
+  wape: number | null; // 0.08 = 8%
+  bias: number | null; // + means forecasts were too high on average
+  n: number;
+}
+
+/** Keys are "h1_7" and "h1_<max_horizon>". */
+export type LeadMetrics = Record<string, Metrics>;
+
+export interface Evaluation {
+  artifact_id: string;
+  model_name: string;
+  trained_at: string | null;
+  synthetic_data: boolean;
+  target: string;
+  tier: 'full' | 'medium' | 'small';
+  selected: string;
+  feature_set: string | null;
+  data_range: { start: string; end: string };
+  max_horizon: number;
+  evaluation_plan: {
+    test_days: number;
+    val_days: number;
+    horizon: number;
+    val_origins: number;
+    test_origins: number;
+    periods: Record<'train_start' | 'train_end' | 'val_start' | 'val_end' | 'test_start' | 'test_end', string>;
+  };
+  candidates: Record<string, { validation: LeadMetrics; test: LeadMetrics | null }>;
+  validation: LeadMetrics;
+  test: LeadMetrics;
+  best_baseline: { name: string; validation: LeadMetrics; test: LeadMetrics };
+  intervals: { method: string; coverage: number };
+  interval_coverage: { test: { coverage?: number | null } | null };
+}
+
+export type ProductSort = 'revenue' | 'quantity' | 'growth';

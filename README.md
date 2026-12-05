@@ -16,9 +16,10 @@ backend/            Python (FastAPI + ML)
   scripts/          CLI utilities (data generation, training)
   tests/            pytest suite
 mobile/             React Native / Expo app (Expo Router, TypeScript, Redux Toolkit)
-  src/app/          screens: (auth)/login, register; (app)/dashboard, import, account
+  src/app/          screens: (auth)/login, register; (app)/(tabs)/dashboard, forecast, products, import, account;
+                    (app)/product/[id] (product demand), (app)/model (forecast accuracy)
   src/api/          RTK Query client + response types
-  src/components/   UI kit, charts, training status
+  src/components/   UI kit, charts (incl. SVG forecast chart with range band), training status
 ```
 
 ## Backend quick start (Windows PowerShell)
@@ -78,6 +79,6 @@ Dates can be `YYYY-MM-DD` or `DD/MM/YYYY`. Common aliases such as `qty`, `sku` a
 - [x] Step 3: XGBoost / SARIMA(X) comparison, A-D ablation, prediction intervals, model registry (see `backend/reports/model_selection.md`)
 - [x] Step 4: FastAPI, database, model serving, auth
 - [x] Step 5: Expo mobile app: login, CSV import with validation preview, dashboard
-- [ ] Step 6: Forecast screen, product analytics, evaluation
+- [x] Step 6: Forecast screen with 80% ranges, product list + demand detail (`GET /analytics/products/{id}`), plain-language model evaluation
 - [ ] Step 7: SHAP explanations and uncertainty visualisation
 - [ ] Step 8: Integration tests, docs, Docker deployment

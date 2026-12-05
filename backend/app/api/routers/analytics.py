@@ -40,3 +40,13 @@ def products(start: date | None = None, end: date | None = None, days: int = Que
              limit: int = Query(50, ge=1, le=500), sort: str = Query("revenue", pattern="^(revenue|quantity|growth)$"),
              user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return analytics.products(_sales(user, db), start, end, days, limit, sort)
+
+
+@router.get("/products/{product_id}")
+def product_detail(product_id: str, start: date | None = None, end: date | None = None,
+                   days: int = Query(90, ge=1, le=730),
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        return analytics.product_detail(_sales(user, db), product_id, start, end, days)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc))

@@ -5,7 +5,7 @@ import { RefreshControl, Text, View } from 'react-native';
 
 import { useDatasetsQuery, useMeQuery, useOverviewQuery, useProductsQuery, useSalesTrendQuery } from '@/api/api';
 import type { Kpis, Overview } from '@/api/types';
-import { DailyRevenueChart, ShareBars, WeekdayChart } from '@/components/charts';
+import { DailyLineChart, ShareBars, WeekdayChart } from '@/components/charts';
 import { TrainingStatus } from '@/components/TrainingStatus';
 import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
@@ -72,13 +72,13 @@ export default function DashboardScreen() {
           <KpiGrid o={o} />
 
           <Card title="Daily revenue">
-            <DailyRevenueChart points={o.daily} />
+            <DailyLineChart points={o.daily.map((d) => ({ date: d.date, value: d.net_sales }))} />
             <ChartNote o={o} peak={trend.data?.peak_day} />
           </Card>
 
           {trend.data && trend.data.weekday_profile.length > 0 ? (
             <Card title="Average revenue by weekday">
-              <WeekdayChart profile={trend.data.weekday_profile} />
+              <WeekdayChart profile={trend.data.weekday_profile.map((w) => ({ day: w.day, value: w.avg_net_sales }))} />
             </Card>
           ) : null}
 
@@ -97,6 +97,8 @@ export default function DashboardScreen() {
                   ),
                   value: formatRM(p.revenue),
                   share: p.share_pct,
+                  onPress: () =>
+                    router.push({ pathname: '/product/[id]', params: { id: p.product_id, days: String(days) } }),
                 }))}
               />
               <Text style={[styles.muted, { fontSize: 12 }]}>Percentages are each product’s share of total revenue; bars are scaled to the top seller.</Text>

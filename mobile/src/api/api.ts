@@ -11,11 +11,15 @@ import { clearToken } from '@/lib/tokenStorage';
 import { signedOut } from '@/store/authSlice';
 import type {
   Dataset,
+  Evaluation,
+  Forecast,
   ImportResponse,
   Me,
   Overview,
   PickedFile,
+  ProductDetail,
   Products,
+  ProductSort,
   SalesTrend,
   TokenResponse,
   TrainingJob,
@@ -100,10 +104,20 @@ export const predictlyApi = createApi({
       query: ({ days, granularity = 'day' }) => `/analytics/sales?days=${days}&granularity=${granularity}`,
       providesTags: ['Sales'],
     }),
-    products: b.query<Products, { days: number; limit?: number }>({
-      query: ({ days, limit = 5 }) => `/analytics/products?days=${days}&limit=${limit}`,
+    products: b.query<Products, { days: number; limit?: number; sort?: ProductSort }>({
+      query: ({ days, limit = 5, sort = 'revenue' }) => `/analytics/products?days=${days}&limit=${limit}&sort=${sort}`,
       providesTags: ['Sales'],
     }),
+    productDetail: b.query<ProductDetail, { id: string; days: number }>({
+      query: ({ id, days }) => `/analytics/products/${encodeURIComponent(id)}?days=${days}`,
+      providesTags: ['Sales'],
+    }),
+
+    forecast: b.query<Forecast, { horizon: number }>({
+      query: ({ horizon }) => `/forecasts?horizon=${horizon}`,
+      providesTags: ['Training', 'Sales'],
+    }),
+    evaluation: b.query<Evaluation, void>({ query: () => '/models/evaluation', providesTags: ['Training'] }),
 
     trainingStatus: b.query<TrainingJob, void>({ query: () => '/models/status', providesTags: ['Training'] }),
   }),
@@ -119,5 +133,8 @@ export const {
   useOverviewQuery,
   useSalesTrendQuery,
   useProductsQuery,
+  useProductDetailQuery,
+  useForecastQuery,
+  useEvaluationQuery,
   useTrainingStatusQuery,
 } = predictlyApi;

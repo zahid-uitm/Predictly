@@ -135,6 +135,25 @@ def test_sales_trend_and_products(client, owner, sales_df):
     assert client.get("/analytics/sales?granularity=year", headers=owner).status_code == 422
 
 
+def test_product_detail(client, owner, sales_df):
+    top = client.get("/analytics/products?days=30&limit=1", headers=owner).json()["items"][0]
+    r = client.get(f"/analytics/products/{top['product_id']}?days=30", headers=owner)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    end = sales_df["date"].max()
+    start = end - timedelta(days=29)
+    rows = sales_df[(sales_df["product_id"] == top["product_id"]) & (sales_df["date"] >= start) & (sales_df["date"] <= end)]
+    assert d["kpis"]["quantity"] == pytest.approx(rows["quantity"].sum())
+    assert d["kpis"]["revenue"] == pytest.approx(top["revenue"], abs=0.01)
+    assert d["kpis"]["revenue_rank"] == 1
+    assert len(d["daily"]) == 30 and len(d["weekday_profile"]) == 7
+    # open days without this product's rows are 0, never null
+    open_days = set(sales_df[(sales_df["date"] >= start) & (sales_df["date"] <= end)]["date"].astype(str))
+    assert all(p["quantity"] is not None for p in d["daily"] if p["date"] in open_days)
+    assert d["growth_pct"] is not None
+    assert client.get("/analytics/products/NOPE", headers=owner).status_code == 404
+
+
 # ---------------------------------------------------------------- training & forecasts
 def test_training_completed_and_forecast(client, owner, sales_df):
     st = client.get("/models/status", headers=owner).json()
@@ -169,6 +188,8 @@ def test_business_data_isolation(client, owner):
     assert client.get("/analytics/overview", headers=other).status_code == 404
     assert client.get("/forecasts?horizon=7", headers=other).status_code == 409
     assert client.get("/models/evaluation", headers=other).status_code == 404
+    pid = client.get("/analytics/products?limit=1", headers=owner).json()["items"][0]["product_id"]
+    assert client.get(f"/analytics/products/{pid}", headers=other).status_code == 404
     assert client.get("/datasets", headers=other).json() == []
     assert client.post("/models/train", headers=other).status_code == 409
     # owner is unaffected

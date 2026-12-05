@@ -142,3 +142,79 @@ def products(df: pd.DataFrame, start: date | None = None, end: date | None = Non
         })
     return {"period": {"start": start, "end": end}, "previous_period": {"start": p_start, "end": p_end},
             "total_products": int(len(g)), "items": items}
+
+
+_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def product_detail(df: pd.DataFrame, product_id: str, start: date | None = None, end: date | None = None,
+                   days: int = 90) -> dict:
+    """Demand history for one product.
+
+    A day on which the business recorded any sale counts as open: the product sold 0 that day if it has
+    no rows. Days with no sales at all (closed / missing) stay null, consistent with ``daily_outlet_sales``.
+    """
+    p = df[df["product_id"] == product_id]
+    if p.empty:
+        raise LookupError(f"Unknown product: {product_id}")
+    start, end = _period(df, start, end, days)
+    length = (end - start).days + 1
+    p_end = start - timedelta(days=1)
+    p_start = p_end - timedelta(days=length - 1)
+
+    biz_cur, biz_prev = _slice(df, start, end), _slice(df, p_start, p_end)
+    cur, prev = _slice(p, start, end), _slice(p, p_start, p_end)
+
+    idx = pd.date_range(start, end, freq="D")
+    open_days = pd.DatetimeIndex(pd.to_datetime(biz_cur["date"].unique()))
+    daily = (cur.assign(date=pd.to_datetime(cur["date"])).groupby("date")[["quantity", "net_sales"]].sum()
+             .reindex(idx))
+    daily.loc[daily.index.isin(open_days)] = daily.loc[daily.index.isin(open_days)].fillna(0.0)
+    n_open = int(len(open_days))
+
+    def stats(rows: pd.DataFrame, biz: pd.DataFrame, n_open_days: int) -> dict:
+        qty, rev = float(rows["quantity"].sum()), float(rows["net_sales"].sum())
+        biz_rev = float(biz["net_sales"].sum())
+        return {
+            "quantity": qty,
+            "revenue": round(rev, 2),
+            "avg_daily_quantity": round(qty / n_open_days, 2) if n_open_days else None,
+            "avg_price": round(rev / qty, 2) if qty else None,
+            "revenue_share_pct": round(rev / biz_rev * 100, 2) if biz_rev else None,
+        }
+
+    k = stats(cur, biz_cur, n_open)
+    k["open_days"] = n_open
+    k["days_sold"] = int((daily["quantity"] > 0).sum())
+    ranks = biz_cur.groupby("product_id")["net_sales"].sum().rank(ascending=False, method="min")
+    k["revenue_rank"] = int(ranks.get(product_id)) if product_id in ranks.index else None
+    k["products_in_period"] = int(len(ranks))
+
+    prev_open = int(biz_prev["date"].nunique())
+    pk = stats(prev, biz_prev, prev_open) if prev_open else None
+
+    opened = daily.dropna()
+    wd = opened.groupby(opened.index.dayofweek)["quantity"].mean()
+
+    latest = p.sort_values("date").iloc[-1]
+    meta = {c: (None if pd.isna(latest[c]) else latest[c]) for c in ("product_name", "category", "unit_price")
+            if c in p}
+    return {
+        "product_id": product_id,
+        "product_name": meta.get("product_name"),
+        "category": meta.get("category"),
+        "unit_price": None if meta.get("unit_price") is None else float(meta["unit_price"]),
+        "period": {"start": start, "end": end, "days": length},
+        "previous_period": {"start": p_start, "end": p_end},
+        "first_sold": p["date"].min(),
+        "last_sold": p["date"].max(),
+        "kpis": k,
+        "previous_kpis": pk,
+        "growth_pct": {key: _growth(k[key], pk[key]) for key in ("quantity", "revenue", "avg_daily_quantity")}
+        if pk else None,
+        "daily": [{"date": d.date(),
+                   "quantity": None if pd.isna(r.quantity) else float(r.quantity),
+                   "net_sales": None if pd.isna(r.net_sales) else round(float(r.net_sales), 2)}
+                  for d, r in daily.iterrows()],
+        "weekday_profile": [{"day": _WEEKDAYS[int(i)], "avg_quantity": round(float(v), 2)} for i, v in wd.items()],
+    }

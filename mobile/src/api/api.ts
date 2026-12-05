@@ -52,9 +52,12 @@ function csvFormData(file: PickedFile): FormData {
   const form = new FormData();
   if (file.file) {
     form.append('file', file.file, file.name); // web
+  } else if (file.bytes) {
+    // Expo's fetch encodes any part that has bytes(), taking the filename and type from it.
+    const part = { name: file.name, type: file.mimeType ?? 'text/csv', bytes: file.bytes };
+    form.append('file', part as unknown as Blob);
   } else {
-    // React Native's FormData accepts this { uri, name, type } shape for file parts.
-    form.append('file', { uri: file.uri, name: file.name, type: file.mimeType ?? 'text/csv' } as unknown as Blob);
+    throw new Error('This file cannot be read. Choose it again.');
   }
   return form;
 }

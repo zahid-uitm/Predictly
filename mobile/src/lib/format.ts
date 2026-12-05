@@ -27,7 +27,10 @@ export function formatDate(iso: string | null | undefined, withYear = true): str
 export function errorMessage(err: unknown): string {
   if (!err || typeof err !== 'object') return 'Something went wrong.';
   const e = err as { status?: unknown; data?: unknown; error?: string };
-  if (e.status === 'FETCH_ERROR') return 'Cannot reach the Predictly server. Is the backend running?';
+  if (e.status === 'FETCH_ERROR') {
+    if (__DEV__) console.warn('[predictly] fetch failed:', e.error);
+    return 'Cannot reach the Predictly server. Is the backend running?';
+  }
   const detail = (e.data as { detail?: unknown } | undefined)?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail) && detail[0]?.msg) {

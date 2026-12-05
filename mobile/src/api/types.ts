@@ -119,7 +119,10 @@ export interface PickedFile {
   uri: string;
   name: string;
   mimeType?: string | null;
+  /** Web: the browser's File. */
   file?: File;
+  /** iOS/Android: reads the picked file's contents at upload time. */
+  bytes?: () => Promise<Uint8Array>;
 }
 
 export interface ProductDetailKpis {

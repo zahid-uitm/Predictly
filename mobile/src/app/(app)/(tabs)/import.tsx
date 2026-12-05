@@ -1,4 +1,3 @@
-import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -9,8 +8,8 @@ import { TrainingStatus } from '@/components/TrainingStatus';
 import { Banner, Button, Card, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { errorMessage, formatDate, formatNumber } from '@/lib/format';
+import { pickCsv } from '@/lib/pickCsv';
 
-const CSV_TYPES = ['text/csv', 'text/comma-separated-values', 'application/csv', 'application/vnd.ms-excel', 'text/plain'];
 const MAX_ISSUES_SHOWN = 20;
 
 /** A 422 from /datasets/import still carries the full validation report. */
@@ -36,10 +35,14 @@ export default function ImportScreen() {
   async function pickFile() {
     setError(null);
     setDone(null);
-    const res = await DocumentPicker.getDocumentAsync({ type: CSV_TYPES, copyToCacheDirectory: true, multiple: false, base64: false });
-    if (res.canceled || !res.assets?.length) return;
-    const a = res.assets[0];
-    const picked: PickedFile = { uri: a.uri, name: a.name, mimeType: a.mimeType, file: a.file };
+    let picked: PickedFile | null;
+    try {
+      picked = await pickCsv();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open the file picker.');
+      return;
+    }
+    if (!picked) return;
     setFile(picked);
     setReport(null);
     // Validate straight away so the owner sees problems before anything is stored.

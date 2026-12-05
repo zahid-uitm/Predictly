@@ -10,6 +10,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PREDICTLY_ARTIFACTS_DIR=/data/artifacts \
     PREDICTLY_DATA_DIR=/data/files
 
+# Small matrices: one linear-algebra thread is faster for SARIMAX and gives the same fit on every machine.
+ENV OPENBLAS_NUM_THREADS=1
+
 # XGBoost needs the OpenMP runtime.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \

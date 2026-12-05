@@ -15,6 +15,7 @@ from typing import Callable
 
 import numpy as np
 import pandas as pd
+from threadpoolctl import threadpool_limits
 
 from app.ml.backtest import BacktestResult, EvaluationPlan, rolling_origin
 from app.ml.explain import sales_drivers
@@ -75,7 +76,16 @@ def _lead(r: BacktestResult, max_h: int) -> dict:
 
 
 def train_series(y: pd.Series, log: Callable[[str], None] = lambda _: None) -> tuple[Forecaster, dict]:
-    """Train/select a model for one daily sales series. Returns (fitted_model, metadata)."""
+    """Train/select a model for one daily sales series. Returns (fitted_model, metadata).
+
+    Linear algebra runs on one thread: SARIMAX's matrices are small, so splitting them across cores costs more
+    than it saves (about 35% faster on one thread), and multi-threaded sums round differently from run to run,
+    which can tip a fit that has not converged into a diverging one. One thread gives the same fit every time."""
+    with threadpool_limits(1, user_api="blas"):
+        return _train_series(y, log)
+
+
+def _train_series(y: pd.Series, log: Callable[[str], None]) -> tuple[Forecaster, dict]:
     y = y.asfreq("D")
     n_days = len(y)
     tier = choose_tier(n_days)

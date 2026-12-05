@@ -36,6 +36,36 @@ def get_explanation(horizon: int = Query(7, ge=1, le=90), user: User = Depends(g
         raise HTTPException(status.HTTP_409_CONFLICT, "No trained model yet.")
 
 
+@router.get("/forecasts/products")
+def get_product_forecasts(horizon: int = Query(7, ge=1, le=14), user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Units each product is expected to sell over the next ``horizon`` days, with the method used for it."""
+    try:
+        return modeling.product_forecasts_for_business(db, user.business_id, horizon)
+    except LookupError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No trained model yet.")
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+@router.get("/forecasts/products/{product_id}")
+def get_product_forecast(product_id: str, horizon: int = Query(7, ge=1, le=14),
+                         user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Day-by-day unit forecast for one product, with an 80% range when the method has one."""
+    try:
+        return modeling.product_forecast_detail(db, user.business_id, product_id, horizon)
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Unknown product: {product_id}")
+    except LookupError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No trained model yet.")
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
 @router.get("/models/drivers")
 def get_drivers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """SHAP summary of historical sales drivers (a surrogate XGBoost unless XGBoost is the forecaster)."""

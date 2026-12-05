@@ -19,6 +19,8 @@ import type {
   Overview,
   PickedFile,
   ProductDetail,
+  ProductForecastDetail,
+  ProductForecasts,
   Products,
   ProductSort,
   SalesDrivers,
@@ -127,6 +129,14 @@ export const predictlyApi = createApi({
       query: ({ horizon }) => `/forecasts/explanation?horizon=${horizon}`,
       providesTags: ['Training', 'Sales', 'Model'],
     }),
+    productForecasts: b.query<ProductForecasts, { horizon: number }>({
+      query: ({ horizon }) => `/forecasts/products?horizon=${horizon}`,
+      providesTags: ['Training', 'Sales', 'Model'],
+    }),
+    productForecast: b.query<ProductForecastDetail, { id: string; horizon: number }>({
+      query: ({ id, horizon }) => `/forecasts/products/${encodeURIComponent(id)}?horizon=${horizon}`,
+      providesTags: ['Training', 'Sales', 'Model'],
+    }),
     drivers: b.query<SalesDrivers, void>({ query: () => '/models/drivers', providesTags: ['Training', 'Model'] }),
     retrain: b.mutation<TrainingJob, void>({
       query: () => ({ url: '/models/train', method: 'POST' }),
@@ -152,6 +162,8 @@ export const {
   useEvaluationQuery,
   useExplanationQuery,
   useDriversQuery,
+  useProductForecastsQuery,
+  useProductForecastQuery,
   useRetrainMutation,
   useTrainingStatusQuery,
 } = predictlyApi;

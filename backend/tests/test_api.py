@@ -227,6 +227,35 @@ def test_sales_drivers(client, owner):
     assert d["window"]["days"] > 300
 
 
+def test_product_forecasts(client, owner, sales_df):
+    r = client.get("/forecasts/products?horizon=7", headers=owner)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["horizon"] == 7 and body["max_horizon"] == 14
+    assert body["data_end"] == str(sales_df["date"].max())
+    assert {i["product_id"] for i in body["items"]} == set(sales_df["product_id"].unique())
+    shown = [i for i in body["items"] if i["status"] in ("model", "weekday", "share")]
+    assert len(shown) >= len(body["items"]) - 2
+    totals = [i["total"] for i in shown]
+    assert totals == sorted(totals, reverse=True)
+    names = sales_df.groupby("product_id")["product_name"].last().to_dict()
+    for i in body["items"]:
+        assert i["product_name"] == names[i["product_id"]]
+
+    pid = shown[0]["product_id"]
+    d = client.get(f"/forecasts/products/{pid}?horizon=7", headers=owner).json()
+    assert d["status"] == shown[0]["status"] and len(d["forecast"]) == 7 and len(d["history"]) == 28
+    assert d["forecast"][0]["date"] == str(sales_df["date"].max() + timedelta(days=1))
+    assert sum(p["yhat"] for p in d["forecast"]) == pytest.approx(d["total"], abs=0.5)
+    for p in d["forecast"]:
+        assert p["lower"] <= p["yhat"] <= p["upper"]
+    last = sales_df[sales_df["product_id"] == pid].groupby("date")["quantity"].sum()
+    assert d["history"][-1]["actual"] == pytest.approx(float(last.iloc[-1]))
+
+    assert client.get("/forecasts/products/NOPE", headers=owner).status_code == 404
+    assert client.get("/forecasts/products?horizon=30", headers=owner).status_code == 422
+
+
 # ---------------------------------------------------------------- isolation
 def test_business_data_isolation(client, owner):
     other = _register(client, "other@cafe.my", "Other Cafe")
@@ -235,6 +264,7 @@ def test_business_data_isolation(client, owner):
     assert client.get("/models/evaluation", headers=other).status_code == 404
     assert client.get("/forecasts/explanation", headers=other).status_code == 409
     assert client.get("/models/drivers", headers=other).status_code == 404
+    assert client.get("/forecasts/products", headers=other).status_code == 409
     pid = client.get("/analytics/products?limit=1", headers=owner).json()["items"][0]["product_id"]
     assert client.get(f"/analytics/products/{pid}", headers=other).status_code == 404
     assert client.get("/datasets", headers=other).json() == []

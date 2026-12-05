@@ -38,6 +38,13 @@ flowchart TD
    - the winner and the best baseline are then scored once on a held-out test period;
    - empirical 80% and 50% intervals are fitted on validation residuals by lead time and their coverage is checked on test;
    - the final model is refit on all data and saved to the registry with its metadata; it becomes the active model.
+   - product forecasts (`app/ml/product_forecast.py`, needs 120+ days): one global XGBoost across all products predicts
+     units 1-14 days ahead (direct multi-horizon, features relative to each product's 28-day level). Per product, on a
+     validation window, it keeps whichever of the model and the 4-week weekday rule was more accurate, and flags the
+     product `unpredictable` if even that is off by over 60%. Rare or recently added items get a rough top-down estimate
+     (business forecast x usual units per RM on that weekday). 80% ranges come from each product's validation errors;
+     error and coverage are reported on an untouched test window. Saved next to the business model; a failure here never
+     fails the training job.
 4. **Serving.** `GET /forecasts` loads the active model, forecasts from the day after the latest data, and applies
    the intervals. `GET /forecasts/explanation` explains the same numbers; `GET /models/drivers` returns the stored
    SHAP summary; `GET /models/evaluation` returns the backtest results in full.

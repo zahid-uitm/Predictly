@@ -282,3 +282,41 @@ export interface SalesDrivers {
   weekday_effects: ({ day: string } & DriverEffect)[];
   events: ({ key: string; label: string } & DriverEffect)[];
 }
+
+/** How a product's forecast was made (backend/app/ml/product_forecast.py). */
+export type ProductForecastStatus = 'model' | 'weekday' | 'share' | 'unpredictable' | 'too_new' | 'inactive';
+
+export interface ProductForecastItem {
+  product_id: string;
+  product_name: string | null;
+  category: string | null;
+  status: ProductForecastStatus;
+  total: number | null;
+  recent_total: number | null;
+  change_pct: number | null;
+  typical_error_pct: number | null;
+  rule_error_pct: number | null;
+}
+
+export interface ProductForecasts {
+  horizon: number;
+  max_horizon: number;
+  data_end: string;
+  trained_at: string | null;
+  synthetic_data: boolean;
+  unit: 'units';
+  counts: Record<ProductForecastStatus, number>;
+  test: { wape: number | null; baseline_wape: number | null } | null;
+  items: ProductForecastItem[];
+}
+
+export interface ProductForecastDetail extends ProductForecastItem {
+  horizon: number;
+  max_horizon: number;
+  data_end: string;
+  synthetic_data: boolean;
+  coverage: number | null;
+  test_coverage: number | null;
+  forecast: { date: string; h: number; yhat: number; lower?: number; upper?: number; holiday: string | null }[];
+  history: { date: string; actual: number | null }[];
+}

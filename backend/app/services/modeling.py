@@ -11,12 +11,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.data.calendar_my import PROVISIONAL_YEARS, build_calendar
-from app.data.preprocess import daily_outlet_sales
+from app.data.preprocess import daily_outlet_sales, product_catalog
 from app.db.models import Dataset, TrainedModel
 from app.db.session import new_session
 from app.ml import registry
 from app.ml.explain import explain_forecast
 from app.ml.forecast import make_forecast
+from app.ml.product_forecast import NotEnoughHistory, round_units, train_products
 from app.ml.training import train_series
 from app.services.sales_repo import load_sales
 
@@ -69,6 +70,7 @@ def run_training_job(job_id: int) -> None:
             model, meta = train_series(y, log=lambda m: log.info("[job %s] %s", job_id, m))
             synthetic = db.execute(select(Dataset.is_synthetic).where(Dataset.business_id == job.business_id)).scalars().all()
             meta["synthetic_data"] = bool(synthetic) and all(synthetic)
+            meta["products"] = _train_products(df, y, job.business_id, job_id)
             artifact_id = registry.save_model(model, meta, namespace=namespace(job.business_id))
             db.execute(update(TrainedModel).where(TrainedModel.business_id == job.business_id).values(is_active=False))
             job.status, job.artifact_id, job.model_name = "ready", artifact_id, model.name
@@ -82,10 +84,23 @@ def run_training_job(job_id: int) -> None:
         db.close()
 
 
+def _train_products(df: pd.DataFrame, y: pd.Series, business_id: int, job_id: int) -> dict:
+    """Product forecasts are an extra: a failure is recorded on the metadata, never fails the job."""
+    try:
+        fc, pmeta = train_products(df, y, log=lambda m: log.info("[job %s] %s", job_id, m))
+        artifact_id = registry.save_model(fc, pmeta, set_latest=False, namespace=namespace(business_id))
+        return {"artifact_id": artifact_id, **pmeta}
+    except NotEnoughHistory as exc:
+        return {"error": str(exc)}
+    except Exception as exc:
+        log.error("Product forecasts failed for job %s: %s\n%s", job_id, exc, traceback.format_exc())
+        return {"error": "Product forecasts could not be trained this time. Retrain to try again."}
+
+
 def _public_meta(meta: dict) -> dict:
     keys = ["synthetic_data", "target", "tier", "selected", "feature_set", "data_range", "max_horizon",
             "evaluation_plan", "candidates", "validation", "test", "best_baseline", "intervals", "intervals_50",
-            "interval_coverage", "drivers"]
+            "interval_coverage", "drivers", "products"]
     return {k: meta.get(k) for k in keys}
 
 
@@ -186,3 +201,112 @@ def drivers_for_business(db: Session, business_id: int) -> dict:
             raise PermissionError("Sales drivers need about 10 months of history; import more data to see them.")
         raise PermissionError("This model was trained before sales drivers were added. Retrain to see them.")
     return {"synthetic_data": bool(meta.get("synthetic_data")), "forecast_model": job.model_name, **drivers}
+
+
+# ------------------------------------------------------------------------------------------ product forecasts
+FORECAST_STATUSES = ("model", "weekday", "share")
+
+
+def _product_model(db: Session, business_id: int):
+    job = active_model(db, business_id)
+    if job is None:
+        raise LookupError("No trained model is available yet.")
+    info = (job.metadata_json or {}).get("products")
+    if info is None:
+        raise PermissionError("This model was trained before product forecasts were added. Retrain to see them.")
+    if info.get("error"):
+        raise PermissionError(info["error"])
+    fc, pmeta = registry.load_model(info["artifact_id"], namespace=namespace(business_id))
+    return job, fc, pmeta
+
+
+def _product_forecasts(db: Session, business_id: int, horizon: int):
+    job, fc, pmeta = _product_model(db, business_id)
+    if not 1 <= horizon <= pmeta["max_horizon"]:
+        raise ValueError(f"horizon must be between 1 and {pmeta['max_horizon']}")
+    biz = None
+    if any(fc.status[p] == "share" for p in fc.products):
+        model, meta = registry.load_model(job.artifact_id, namespace=namespace(business_id))
+        b = make_forecast(model, meta, min(horizon, meta.get("max_horizon", horizon)))
+        biz = b.set_index("date")["yhat"]
+    return job, fc, pmeta, fc.predict(horizon, biz)
+
+
+def _product_item(pid: str, fc, pmeta: dict, preds: dict, catalog: dict, horizon: int) -> dict:
+    status = fc.status[pid]
+    f = preds.get(pid)
+    if status in FORECAST_STATUSES and (f is None or f["yhat"].isna().any()):
+        status = "unpredictable"  # e.g. the business forecast is shorter than the requested horizon
+    recent = fc.history[pid].iloc[-horizon:]
+    recent_total = float(recent.fillna(0).sum()) if recent.notna().any() else None
+    total = float(f["yhat"].sum()) if status in FORECAST_STATUSES else None
+    test = (pmeta["products"].get(pid) or {}).get("test") or {}
+    c = catalog.get(pid, {})
+    return {
+        "product_id": pid,
+        "product_name": c.get("product_name"),
+        "category": c.get("category"),
+        "status": status,
+        "total": None if total is None else round_units(total),
+        "recent_total": None if recent_total is None else round_units(recent_total),
+        "change_pct": (round((total - recent_total) / recent_total * 100, 1)
+                       if total is not None and recent_total else None),
+        "typical_error_pct": (round(test["chosen_wape"] * 100, 1)
+                              if status in ("model", "weekday") and test.get("chosen_wape") is not None else None),
+        "rule_error_pct": (round(test["baseline_wape"] * 100, 1)
+                           if status == "model" and test.get("baseline_wape") is not None else None),
+    }
+
+
+def _catalog(db: Session, business_id: int) -> dict:
+    cat = product_catalog(load_sales(db, business_id))
+    return {r["product_id"]: {k: (None if pd.isna(v) else v) for k, v in r.items() if k != "product_id"}
+            for r in cat.to_dict("records")}
+
+
+def product_forecasts_for_business(db: Session, business_id: int, horizon: int) -> dict:
+    job, fc, pmeta, preds = _product_forecasts(db, business_id, horizon)
+    catalog = _catalog(db, business_id)
+    items = [_product_item(p, fc, pmeta, preds, catalog, horizon) for p in fc.products]
+    items.sort(key=lambda i: (i["total"] is None, -(i["total"] or 0), i["product_id"]))
+    meta = job.metadata_json or {}
+    return {
+        "horizon": horizon,
+        "max_horizon": pmeta["max_horizon"],
+        "data_end": fc.data_end.date(),
+        "trained_at": job.finished_at,
+        "synthetic_data": bool(meta.get("synthetic_data")),
+        "unit": "units",
+        "counts": pmeta["counts"],
+        "test": pmeta.get("test"),
+        "items": items,
+    }
+
+
+def product_forecast_detail(db: Session, business_id: int, product_id: str, horizon: int) -> dict:
+    job, fc, pmeta, preds = _product_forecasts(db, business_id, horizon)
+    if product_id not in fc.status:
+        raise KeyError(product_id)
+    item = _product_item(product_id, fc, pmeta, preds, _catalog(db, business_id), horizon)
+    points = []
+    if item["status"] in FORECAST_STATUSES:
+        f = preds[product_id]
+        cal = build_calendar(f["date"].min(), f["date"].max()).reindex(f["date"])
+        for (_, r), hol in zip(f.iterrows(), cal["holiday_name"]):
+            points.append({
+                "date": r["date"].date(), "h": int(r["h"]), "yhat": round_units(r["yhat"]),
+                **({"lower": round_units(r["lower"]), "upper": round_units(r["upper"])} if "lower" in f else {}),
+                "holiday": hol or None,
+            })
+    hist = fc.history[product_id].iloc[-28:]
+    return {
+        **item,
+        "horizon": horizon,
+        "max_horizon": pmeta["max_horizon"],
+        "data_end": fc.data_end.date(),
+        "synthetic_data": bool((job.metadata_json or {}).get("synthetic_data")),
+        "coverage": 0.8 if item["status"] in ("model", "weekday") else None,
+        "test_coverage": ((pmeta["products"].get(product_id) or {}).get("test") or {}).get("coverage"),
+        "forecast": points,
+        "history": [{"date": d.date(), "actual": None if pd.isna(v) else float(v)} for d, v in hist.items()],
+    }

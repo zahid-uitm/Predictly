@@ -6,6 +6,7 @@ import { RefreshControl, Text, View } from 'react-native';
 import { useProductDetailQuery } from '@/api/api';
 import type { ProductDetail } from '@/api/types';
 import { DailyLineChart, WeekdayChart } from '@/components/charts';
+import { ProductForecastCard } from '@/components/ProductForecast';
 import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { t, useI18n } from '@/i18n';
@@ -64,6 +65,7 @@ function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v:
   return (
     <>
       <Title subtitle={subtitle}>{d.product_name ?? d.product_id}</Title>
+      <ProductForecastCard id={d.product_id} />
       <Segmented options={PERIODS} value={days} onChange={onDays} />
       <Text style={[styles.muted, { marginTop: -space.sm }]}>
         {formatDate(d.period.start)} – {formatDate(d.period.end)}.

@@ -22,5 +22,7 @@ All endpoints except `/health`, `/auth/register` and `/auth/login` need `Authori
 | GET | `/models/drivers` | SHAP sales drivers (weekday, events, importance) | 404 with a reason for small histories or old models |
 | GET | `/forecasts` | Daily forecast with 80% (and 50%) ranges and recent history | `horizon` up to the model's `max_horizon`, else 422; 409 without a model |
 | GET | `/forecasts/explanation` | Per-day explanation of the same forecast | `method`: `shap`, `sarimax_effects`, `weekday_average`, `seasonal_naive` |
+| GET | `/forecasts/products` | Expected units per product over the next `horizon` days (1-14), vs the last `horizon` days | `status` per product: `model`, `weekday`, `share` (rough top-down), `unpredictable`, `too_new`, `inactive`; 409 without a model or for models trained before product forecasts |
+| GET | `/forecasts/products/{id}` | One product's day-by-day unit forecast with an 80% range (none for `share`) and its last 28 days | 404 for unknown products |
 
 Errors are JSON `{"detail": "..."}` with a human-readable message the app shows as is.

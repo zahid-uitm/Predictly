@@ -32,11 +32,15 @@ export function serverMessage(msg: string): string {
   if (m.startsWith('Sales drivers need')) return t('srv.driversNeedHistory');
   if (m.startsWith('This model was trained before sales drivers')) return t('srv.driversRetrain');
   if (m.startsWith('Interrupted by a server restart')) return t('srv.interrupted');
+  if (m.startsWith('This model was trained before product forecasts')) return t('srv.productsRetrain');
+  if (m.startsWith('Product forecasts could not be trained')) return t('srv.productsFailed');
   if (m.startsWith('All candidate models failed')) return t('srv.allFailed');
   let x = /^File exceeds (\d+) MB/.exec(m);
   if (x) return t('srv.fileTooBig', { mb: x[1] });
   x = /needed to train a forecast; found (\d+)/.exec(m);
   if (x) return t('srv.needDays', { n: x[1] });
+  x = /^Product forecasts need at least (\d+) days/.exec(m);
+  if (x) return t('srv.productsNeedDays', { n: x[1] });
   x = /^horizon must be between 1 and (\d+)/.exec(m);
   if (x) return t('srv.horizon', { n: x[1] });
   return m;

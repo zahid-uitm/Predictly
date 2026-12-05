@@ -19,6 +19,18 @@ class Settings(BaseSettings):
     max_upload_mb: int = 20
     timezone: str = "Asia/Kuala_Lumpur"
 
+    # Auth -- override PREDICTLY_SECRET_KEY in any non-development environment.
+    secret_key: str = "dev-insecure-change-me-not-for-production-use"
+    access_token_minutes: int = 60 * 24
+    cors_origins: list[str] = ["*"]
+
+    # Per-business training (lighter than scripts/train.py so it can run in the API)
+    train_in_background: bool = True
+
+    def validate_for_production(self) -> None:
+        if self.environment != "development" and self.secret_key == "dev-insecure-change-me-not-for-production-use":
+            raise RuntimeError("PREDICTLY_SECRET_KEY must be set outside development.")
+
 
 @lru_cache
 def get_settings() -> Settings:

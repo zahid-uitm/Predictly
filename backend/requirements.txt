@@ -5,6 +5,7 @@ pydantic>=2.7
 pydantic-settings>=2.3
 python-multipart>=0.0.9
 sqlalchemy>=2.0
+PyJWT>=2.8
 
 # Data & ML
 pandas>=2.2

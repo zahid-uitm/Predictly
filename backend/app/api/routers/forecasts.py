@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.api.schemas import TrainingJobOut
+from app.db.models import User
+from app.db.session import get_db
+from app.services import modeling
+from app.services.sales_repo import has_sales
+
+router = APIRouter(tags=["forecasting"])
+
+
+@router.get("/forecasts")
+def get_forecast(horizon: int = Query(7, ge=1, le=90), user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    try:
+        return modeling.forecast_for_business(db, user.business_id, horizon)
+    except LookupError:
+        job = modeling.latest_job(db, user.business_id)
+        detail = "No trained model yet." + (f" Latest training job is '{job.status}'." if job else
+                                            " Import data or POST /models/train.")
+        raise HTTPException(status.HTTP_409_CONFLICT, detail)
+
+
+@router.post("/models/train", response_model=TrainingJobOut, status_code=status.HTTP_202_ACCEPTED)
+def train(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not has_sales(db, user.business_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Import sales data before training.")
+    job = modeling.latest_job(db, user.business_id)
+    if job and job.status in {"queued", "running"}:
+        return TrainingJobOut.model_validate(job)
+    job = modeling.queue_training(db, user.business_id)
+    background.add_task(modeling.run_training_job, job.id)
+    return TrainingJobOut.model_validate(job)
+
+
+@router.get("/models/status", response_model=TrainingJobOut)
+def training_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    job = modeling.latest_job(db, user.business_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No training jobs yet.")
+    return TrainingJobOut.model_validate(job)
+
+
+@router.get("/models/evaluation")
+def evaluation(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    job = modeling.active_model(db, user.business_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No trained model yet.")
+    return {"artifact_id": job.artifact_id, "model_name": job.model_name, "trained_at": job.finished_at,
+            **job.metadata_json}

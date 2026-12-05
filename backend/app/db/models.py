@@ -1,0 +1,79 @@
+"""Database tables. Every business-owned row carries ``business_id`` for isolation."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.session import Base
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Business(Base):
+    __tablename__ = "businesses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    users: Mapped[list["User"]] = relationship(back_populates="business")
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(300))
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    business: Mapped[Business] = relationship(back_populates="users")
+
+
+class Dataset(Base):
+    __tablename__ = "datasets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(300))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    rows: Mapped[int] = mapped_column(Integer)
+    date_min: Mapped[date | None] = mapped_column(Date)
+    date_max: Mapped[date | None] = mapped_column(Date)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class SalesRecord(Base):
+    __tablename__ = "sales_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"))
+    date: Mapped[date] = mapped_column(Date)
+    outlet_id: Mapped[str] = mapped_column(String(64), default="DEFAULT")
+    product_id: Mapped[str] = mapped_column(String(128))
+    product_name: Mapped[str | None] = mapped_column(String(300))
+    category: Mapped[str | None] = mapped_column(String(200))
+    quantity: Mapped[float] = mapped_column(Float)
+    net_sales: Mapped[float] = mapped_column(Float)
+    unit_price: Mapped[float | None] = mapped_column(Float)
+    discount: Mapped[float | None] = mapped_column(Float)
+    promotion_flag: Mapped[int | None] = mapped_column(Integer)
+    transaction_id: Mapped[str | None] = mapped_column(String(128))
+
+    __table_args__ = (Index("ix_sales_business_date", "business_id", "date"),)
+
+
+class TrainedModel(Base):
+    __tablename__ = "trained_models"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|running|ready|failed
+    artifact_id: Mapped[str | None] = mapped_column(String(200))
+    model_name: Mapped[str | None] = mapped_column(String(100))
+    error: Mapped[str | None] = mapped_column(String(2000))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)

@@ -1,0 +1,132 @@
+"""Automatic per-business model training (used by the API).
+
+A lighter version of ``scripts/train.py``:
+- Only *deployable* candidates (no weather/promotion features, which are not
+  known for future dates in production).
+- The evaluation plan adapts to how much history the business has.
+- Same principles: rolling-origin validation → select → calibrate intervals on
+  validation → evaluate once on an untouched test window → refit on all data.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+import pandas as pd
+
+from app.ml.backtest import BacktestResult, EvaluationPlan, rolling_origin
+from app.ml.baselines import Forecaster, SeasonalMovingAverage, SeasonalNaive
+from app.ml.features import build_exog
+from app.ml.intervals import EmpiricalIntervals
+from app.ml.metrics import all_metrics, interval_coverage
+from app.ml.models import SarimaForecaster, XGBoostForecaster
+
+SARIMAX_EXOG = ["is_public_holiday", "is_ramadan", "is_festive_period", "is_payday_window"]
+COVERAGE = 0.8
+
+
+class InsufficientHistory(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Tier:
+    name: str
+    min_days: int
+    plan: EvaluationPlan
+    horizon: int
+    candidates: dict[str, Callable[[], Forecaster]]
+
+
+BASELINE_CANDIDATES = {
+    "weekday_average_4w": lambda: SeasonalMovingAverage(4),
+    "seasonal_naive_7": lambda: SeasonalNaive(7),
+}
+ML_CANDIDATES = {
+    "weekday_average_4w": lambda: SeasonalMovingAverage(4),
+    "sarimax": lambda: SarimaForecaster(exog_cols=SARIMAX_EXOG),
+    "xgboost_B": lambda: XGBoostForecaster("B"),
+}
+
+TIERS = [
+    Tier("full", 820, EvaluationPlan(test_days=91, val_days=364, step_days=28, min_train_days=365), 30, ML_CANDIDATES),
+    Tier("medium", 300, EvaluationPlan(test_days=60, val_days=120, step_days=14, min_train_days=120), 30, ML_CANDIDATES),
+    Tier("small", 90, EvaluationPlan(test_days=28, val_days=42, step_days=7, min_train_days=20), 14, BASELINE_CANDIDATES),
+]
+
+
+def choose_tier(n_days: int) -> Tier:
+    for t in TIERS:
+        if n_days >= t.min_days:
+            return t
+    raise InsufficientHistory(
+        f"At least {TIERS[-1].min_days} days of sales history are needed to train a forecast; found {n_days}."
+    )
+
+
+def _lead(r: BacktestResult, max_h: int) -> dict:
+    p = r.predictions[r.predictions["h"] <= max_h]
+    return all_metrics(p["y_true"], p["y_pred"])
+
+
+def train_series(y: pd.Series, log: Callable[[str], None] = lambda _: None) -> tuple[Forecaster, dict]:
+    """Train/select a model for one daily sales series. Returns (fitted_model, metadata)."""
+    y = y.asfreq("D")
+    n_days = len(y)
+    tier = choose_tier(n_days)
+    H = tier.horizon
+    exog = build_exog(y.index)
+    plan = tier.plan
+    periods = plan.periods(y.index)
+    val_o, test_o = plan.origins(y.index, H, "val"), plan.origins(y.index, H, "test")
+    log(f"tier={tier.name} days={n_days} val_origins={len(val_o)} test_origins={len(test_o)}")
+
+    val: dict[str, BacktestResult] = {}
+    for name, f in tier.candidates.items():
+        try:
+            val[name] = rolling_origin(y, f, H, val_o, exog=exog, period="val")
+        except Exception as exc:  # a failing candidate must not break training
+            log(f"candidate {name} failed: {exc}")
+    if not val:
+        raise RuntimeError("All candidate models failed during validation.")
+    val_tbl = {n: {"h1_7": _lead(r, 7), f"h1_{H}": _lead(r, H)} for n, r in val.items()}
+    key = f"h1_{H}"
+    selected = min(val, key=lambda n: val_tbl[n][key]["wape"] if val_tbl[n][key]["wape"] is not None else float("inf"))
+    baselines = [n for n in val if n in BASELINE_CANDIDATES]
+    best_baseline = min(baselines, key=lambda n: val_tbl[n][key]["wape"] or float("inf"))
+    log(f"selected={selected}")
+
+    intervals = EmpiricalIntervals(coverage=COVERAGE).fit(val[selected].predictions)
+
+    test_tbl, cov = {}, {}
+    for n in {selected, best_baseline}:
+        r = rolling_origin(y, tier.candidates[n], H, test_o, exog=exog, period="test")
+        test_tbl[n] = {"h1_7": _lead(r, 7), key: _lead(r, H)}
+        if n == selected:
+            tp = r.predictions.copy()
+            tp[["lower", "upper"]] = intervals.apply(tp["y_pred"], tp["h"]).to_numpy()
+            cov = interval_coverage(tp["y_true"], tp["lower"], tp["upper"])
+
+    final = tier.candidates[selected]()
+    final.fit(y, exog)
+    metadata = {
+        "synthetic_data": False,
+        "target": "daily net_sales (RM), business level",
+        "tier": tier.name,
+        "family": selected.split("_")[0],
+        "feature_set": getattr(final, "feature_set", None),
+        "feature_names": getattr(final, "feature_names_", None),
+        "data_range": {"start": str(y.index.min().date()), "end": str(y.index.max().date())},
+        "max_horizon": H,
+        "evaluation_plan": {**plan.__dict__, "horizon": H, "val_origins": len(val_o), "test_origins": len(test_o),
+                            "periods": {k: str(v.date()) for k, v in periods.items()}},
+        "candidates": {n: {"validation": val_tbl[n], "test": test_tbl.get(n)} for n in val_tbl},
+        "selected": selected,
+        "validation": val_tbl[selected],
+        "test": test_tbl[selected],
+        "best_baseline": {"name": best_baseline, "validation": val_tbl[best_baseline], "test": test_tbl[best_baseline]},
+        "intervals": intervals.to_dict(),
+        "interval_coverage": {"test": cov},
+    }
+    return final, metadata

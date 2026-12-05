@@ -156,6 +156,8 @@ export interface ForecastPoint {
   yhat: number;
   lower: number;
   upper: number;
+  lower_50?: number; // inner (50%) range; absent for models trained before Step 7
+  upper_50?: number;
   holiday: string | null;
   low_confidence: boolean;
 }
@@ -167,7 +169,13 @@ export interface Forecast {
   history: { date: string; actual: number | null }[];
   forecast: ForecastPoint[];
   total_yhat: number;
-  interval: { coverage: number; method: string; test_coverage: number | null };
+  interval: {
+    coverage: number;
+    method: string;
+    test_coverage: number | null;
+    inner_coverage?: number | null;
+    inner_test_coverage?: number | null;
+  };
   warnings: string[];
 }
 
@@ -205,8 +213,69 @@ export interface Evaluation {
   validation: LeadMetrics;
   test: LeadMetrics;
   best_baseline: { name: string; validation: LeadMetrics; test: LeadMetrics };
-  intervals: { method: string; coverage: number };
-  interval_coverage: { test: { coverage?: number | null } | null };
+  intervals: IntervalSpec;
+  intervals_50?: IntervalSpec | null;
+  interval_coverage: { test: { coverage?: number | null } | null; test_50?: { coverage?: number | null } | null };
 }
 
 export type ProductSort = 'revenue' | 'quantity' | 'growth';
+
+export interface IntervalSpec {
+  method: string;
+  coverage: number;
+  buckets: [number, number][];
+  quantiles: Record<string, [number, number]>; // "1-7" -> [low ratio, high ratio] of actual / forecast
+}
+
+export interface Contribution {
+  key: string;
+  label: string;
+  value: number; // RM; + pushes the forecast up
+}
+
+export type ExplanationMethod = 'shap' | 'sarimax_effects' | 'weekday_average' | 'seasonal_naive' | 'none';
+
+export interface DayExplanation {
+  date: string;
+  h: number;
+  yhat: number;
+  forecast: number;
+  lower: number;
+  upper: number;
+  lower_50?: number;
+  upper_50?: number;
+  holiday: string | null;
+  base: { label: string; value: number; level_28d?: number } | null;
+  contributions: Contribution[];
+  sources?: { date: string; value: number }[];
+  note?: string;
+  clipped?: boolean;
+  calendar_effects_pct?: Record<string, number>;
+}
+
+export interface Explanation {
+  model: { name: string; artifact_id: string; synthetic_data: boolean };
+  interval: { coverage: number; inner_coverage: number | null };
+  method: ExplanationMethod;
+  summary: string;
+  days: DayExplanation[];
+}
+
+export interface DriverEffect {
+  days: number;
+  avg_effect_rm: number;
+  avg_effect_pct: number;
+}
+
+export interface SalesDrivers {
+  synthetic_data: boolean;
+  forecast_model: string;
+  model: string;
+  is_forecast_model: boolean;
+  surrogate_validation_wape: number | null;
+  window: { start: string; end: string; days: number };
+  avg_daily_sales: number;
+  importance: { key: string; label: string; mean_abs_rm: number; share_pct: number }[];
+  weekday_effects: ({ day: string } & DriverEffect)[];
+  events: ({ key: string; label: string } & DriverEffect)[];
+}

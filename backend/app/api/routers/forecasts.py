@@ -25,6 +25,28 @@ def get_forecast(horizon: int = Query(7, ge=1, le=90), user: User = Depends(get_
         raise HTTPException(status.HTTP_409_CONFLICT, detail)
 
 
+@router.get("/forecasts/explanation")
+def get_explanation(horizon: int = Query(7, ge=1, le=90), user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Why the deployed model forecasts each day as it does (SHAP for XGBoost, calendar effects for SARIMAX,
+    source days for the weekday rule)."""
+    try:
+        return modeling.explanation_for_business(db, user.business_id, horizon)
+    except LookupError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No trained model yet.")
+
+
+@router.get("/models/drivers")
+def get_drivers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """SHAP summary of historical sales drivers (a surrogate XGBoost unless XGBoost is the forecaster)."""
+    try:
+        return modeling.drivers_for_business(db, user.business_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No trained model yet.")
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc))
+
+
 @router.post("/models/train", response_model=TrainingJobOut, status_code=status.HTTP_202_ACCEPTED)
 def train(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not has_sales(db, user.business_id):

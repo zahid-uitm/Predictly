@@ -27,10 +27,12 @@ export function ForecastChart({
   history,
   forecast,
   coverage,
+  innerCoverage = null,
 }: {
   history: { date: string; actual: number | null }[];
   forecast: ForecastPoint[];
   coverage: number;
+  innerCoverage?: number | null;
 }) {
   const [width, onLayout] = useWidth();
   const [selected, setSelected] = useState<number | null>(null);
@@ -79,6 +81,14 @@ export function ForecastChart({
           .join(' L')} Z`
       : '';
 
+  const hasInner = forecast.length > 0 && forecast.every((p) => p.lower_50 != null && p.upper_50 != null);
+  const innerBand = hasInner
+    ? `M${forecast.map((p, j) => `${x(h0 + j)},${y(p.upper_50!)}`).join(' L')} L${[...forecast]
+        .reverse()
+        .map((p, j) => `${x(h0 + forecast.length - 1 - j)},${y(p.lower_50!)}`)
+        .join(' L')} Z`
+    : '';
+
   const labelEvery = Math.max(1, Math.ceil(n / 5));
   const ticks = Array.from({ length: noOfSections + 1 }, (_, k) => (maxValue / noOfSections) * k);
 
@@ -94,7 +104,7 @@ export function ForecastChart({
 
   return (
     <View style={{ gap: space.sm }}>
-      <Legend coverage={coverage} />
+      <Legend coverage={coverage} innerCoverage={hasInner ? (innerCoverage ?? 0.5) : null} />
       <View
         onLayout={onLayout}
         style={{ height: HEIGHT }}
@@ -113,6 +123,7 @@ export function ForecastChart({
                 </SvgText>
               ))}
               {band ? <Path d={band} fill={FORECAST} fillOpacity={0.14} /> : null}
+              {innerBand ? <Path d={innerBand} fill={FORECAST} fillOpacity={0.22} /> : null}
               {forecast.length > 0 && h0 > 0 ? (
                 <>
                   <Line
@@ -183,7 +194,11 @@ export function ForecastChart({
                   <Tooltip
                     title={`${formatDate(sel.date)} · forecast`}
                     value={formatRM(sel.point.yhat)}
-                    detail={`Range ${formatRM(sel.point.lower)} – ${formatRM(sel.point.upper)}`}
+                    detail={
+                      sel.point.lower_50 != null && sel.point.upper_50 != null
+                        ? `50%: ${formatRM(sel.point.lower_50)} – ${formatRM(sel.point.upper_50)}\n${Math.round(coverage * 100)}%: ${formatRM(sel.point.lower)} – ${formatRM(sel.point.upper)}`
+                        : `Range ${formatRM(sel.point.lower)} – ${formatRM(sel.point.upper)}`
+                    }
                   />
                 )}
               </View>
@@ -195,7 +210,7 @@ export function ForecastChart({
   );
 }
 
-function Legend({ coverage }: { coverage: number }) {
+function Legend({ coverage, innerCoverage }: { coverage: number; innerCoverage: number | null }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
       <LegendItem label="Actual">
@@ -206,8 +221,13 @@ function Legend({ coverage }: { coverage: number }) {
           <Line x1={0} x2={18} y1={2} y2={2} stroke={FORECAST} strokeWidth={2} strokeDasharray="5 3" />
         </Svg>
       </LegendItem>
+      {innerCoverage ? (
+        <LegendItem label={`${Math.round(innerCoverage * 100)}% range`}>
+          <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.36, borderRadius: 2 }} />
+        </LegendItem>
+      ) : null}
       <LegendItem label={`${Math.round(coverage * 100)}% range`}>
-        <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.2, borderRadius: 2 }} />
+        <View style={{ width: 14, height: 10, backgroundColor: FORECAST, opacity: 0.14, borderRadius: 2 }} />
       </LegendItem>
     </View>
   );

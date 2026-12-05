@@ -17,7 +17,7 @@ def make_forecast(
 ) -> pd.DataFrame:
     """Forecast ``horizon`` days after the end of the model's training history.
 
-    Returns DataFrame(date, h, yhat, lower, upper).
+    Returns DataFrame(date, h, yhat, lower, upper[, lower_50, upper_50]).
     """
     if not 1 <= horizon <= metadata.get("max_horizon", 90):
         raise ValueError(f"horizon must be between 1 and {metadata.get('max_horizon', 90)}")
@@ -29,4 +29,8 @@ def make_forecast(
     out = pd.DataFrame({"date": future, "h": range(1, horizon + 1), "yhat": yhat.to_numpy()})
     iv = EmpiricalIntervals.from_dict(metadata["intervals"])
     bounds = iv.apply(out["yhat"], out["h"])
-    return pd.concat([out, bounds], axis=1)
+    out = pd.concat([out, bounds], axis=1)
+    if metadata.get("intervals_50"):  # models trained before Step 7 have only the 80% range
+        inner = EmpiricalIntervals.from_dict(metadata["intervals_50"]).apply(out["yhat"], out["h"])
+        out[["lower_50", "upper_50"]] = inner.to_numpy()
+    return out

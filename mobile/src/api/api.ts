@@ -12,6 +12,7 @@ import { signedOut } from '@/store/authSlice';
 import type {
   Dataset,
   Evaluation,
+  Explanation,
   Forecast,
   ImportResponse,
   Me,
@@ -20,6 +21,7 @@ import type {
   ProductDetail,
   Products,
   ProductSort,
+  SalesDrivers,
   SalesTrend,
   TokenResponse,
   TrainingJob,
@@ -66,7 +68,7 @@ export interface ImportArgs {
 export const predictlyApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Sales', 'Datasets', 'Training'],
+  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model'],
   endpoints: (b) => ({
     login: b.mutation<TokenResponse, { email: string; password: string }>({
       query: ({ email, password }) => ({
@@ -115,9 +117,18 @@ export const predictlyApi = createApi({
 
     forecast: b.query<Forecast, { horizon: number }>({
       query: ({ horizon }) => `/forecasts?horizon=${horizon}`,
-      providesTags: ['Training', 'Sales'],
+      providesTags: ['Training', 'Sales', 'Model'],
     }),
-    evaluation: b.query<Evaluation, void>({ query: () => '/models/evaluation', providesTags: ['Training'] }),
+    evaluation: b.query<Evaluation, void>({ query: () => '/models/evaluation', providesTags: ['Training', 'Model'] }),
+    explanation: b.query<Explanation, { horizon: number }>({
+      query: ({ horizon }) => `/forecasts/explanation?horizon=${horizon}`,
+      providesTags: ['Training', 'Sales', 'Model'],
+    }),
+    drivers: b.query<SalesDrivers, void>({ query: () => '/models/drivers', providesTags: ['Training', 'Model'] }),
+    retrain: b.mutation<TrainingJob, void>({
+      query: () => ({ url: '/models/train', method: 'POST' }),
+      invalidatesTags: ['Training'],
+    }),
 
     trainingStatus: b.query<TrainingJob, void>({ query: () => '/models/status', providesTags: ['Training'] }),
   }),
@@ -136,5 +147,8 @@ export const {
   useProductDetailQuery,
   useForecastQuery,
   useEvaluationQuery,
+  useExplanationQuery,
+  useDriversQuery,
+  useRetrainMutation,
   useTrainingStatusQuery,
 } = predictlyApi;

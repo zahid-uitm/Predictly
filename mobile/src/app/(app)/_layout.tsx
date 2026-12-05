@@ -18,6 +18,8 @@ export default function AppStack() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
       <Stack.Screen name="model" options={{ title: 'Forecast accuracy' }} />
+      <Stack.Screen name="day/[date]" options={{ title: 'Forecast detail' }} />
+      <Stack.Screen name="drivers" options={{ title: 'Sales drivers' }} />
     </Stack>
   );
 }

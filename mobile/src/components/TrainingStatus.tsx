@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { predictlyApi, useTrainingStatusQuery } from '@/api/api';
 import { styles } from '@/components/ui';
+import { useAppDispatch } from '@/store';
 import { colors, radius, space } from '@/constants/theme';
 import { formatDate } from '@/lib/format';
 
@@ -16,6 +18,17 @@ export function TrainingStatus({ compact = false }: { compact?: boolean }) {
     pollingInterval: active ? POLL_MS : 0,
     refetchOnMountOrArgChange: true,
   });
+
+  // When a job finishes, refresh everything derived from the active model (forecast, accuracy, drivers).
+  const dispatch = useAppDispatch();
+  const prev = useRef(job?.status);
+  useEffect(() => {
+    const was = prev.current;
+    prev.current = job?.status;
+    if ((was === 'queued' || was === 'running') && (job?.status === 'ready' || job?.status === 'failed')) {
+      dispatch(predictlyApi.util.invalidateTags(['Model']));
+    }
+  }, [job?.status, dispatch]);
 
   if (!job) {
     if (error && 'status' in error && error.status === 404 && !compact) {

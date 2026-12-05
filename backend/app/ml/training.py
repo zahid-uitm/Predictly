@@ -16,6 +16,7 @@ from typing import Callable
 import pandas as pd
 
 from app.ml.backtest import BacktestResult, EvaluationPlan, rolling_origin
+from app.ml.explain import sales_drivers
 from app.ml.baselines import Forecaster, SeasonalMovingAverage, SeasonalNaive
 from app.ml.features import build_exog
 from app.ml.intervals import EmpiricalIntervals
@@ -24,6 +25,8 @@ from app.ml.models import SarimaForecaster, XGBoostForecaster
 
 SARIMAX_EXOG = ["is_public_holiday", "is_ramadan", "is_festive_period", "is_payday_window"]
 COVERAGE = 0.8
+INNER_COVERAGE = 0.5  # inner band of the fan chart
+DRIVERS_MIN_TIER = {"full", "medium"}  # ~10+ months: enough history for a meaningful drivers model
 
 
 class InsufficientHistory(ValueError):
@@ -98,8 +101,9 @@ def train_series(y: pd.Series, log: Callable[[str], None] = lambda _: None) -> t
     log(f"selected={selected}")
 
     intervals = EmpiricalIntervals(coverage=COVERAGE).fit(val[selected].predictions)
+    intervals_50 = EmpiricalIntervals(coverage=INNER_COVERAGE).fit(val[selected].predictions)
 
-    test_tbl, cov = {}, {}
+    test_tbl, cov, cov50 = {}, {}, {}
     for n in {selected, best_baseline}:
         r = rolling_origin(y, tier.candidates[n], H, test_o, exog=exog, period="test")
         test_tbl[n] = {"h1_7": _lead(r, 7), key: _lead(r, H)}
@@ -107,9 +111,12 @@ def train_series(y: pd.Series, log: Callable[[str], None] = lambda _: None) -> t
             tp = r.predictions.copy()
             tp[["lower", "upper"]] = intervals.apply(tp["y_pred"], tp["h"]).to_numpy()
             cov = interval_coverage(tp["y_true"], tp["lower"], tp["upper"])
+            tp[["lower", "upper"]] = intervals_50.apply(tp["y_pred"], tp["h"]).to_numpy()
+            cov50 = interval_coverage(tp["y_true"], tp["lower"], tp["upper"])
 
     final = tier.candidates[selected]()
     final.fit(y, exog)
+    drivers = _drivers(final, tier, y, exog, val_tbl.get("xgboost_B", {}).get(key, {}).get("wape"), log)
     metadata = {
         "synthetic_data": False,
         "target": "daily net_sales (RM), business level",
@@ -127,6 +134,29 @@ def train_series(y: pd.Series, log: Callable[[str], None] = lambda _: None) -> t
         "test": test_tbl[selected],
         "best_baseline": {"name": best_baseline, "validation": val_tbl[best_baseline], "test": test_tbl[best_baseline]},
         "intervals": intervals.to_dict(),
-        "interval_coverage": {"test": cov},
+        "intervals_50": intervals_50.to_dict(),
+        "interval_coverage": {"test": cov, "test_50": cov50},
+        "drivers": drivers,
     }
     return final, metadata
+
+
+def _drivers(final: Forecaster, tier: Tier, y: pd.Series, exog: pd.DataFrame, surrogate_wape: float | None,
+             log: Callable[[str], None]) -> dict | None:
+    """SHAP summary of an XGBoost model fitted to this history ("what drives your sales").
+
+    Reuses the deployed model when it is XGBoost (then the drivers ARE the forecast's reasoning); otherwise fits
+    a separate surrogate, flagged as such. Skipped for short histories, and never allowed to fail training.
+    """
+    if tier.name not in DRIVERS_MIN_TIER:
+        return None
+    try:
+        is_deployed = isinstance(final, XGBoostForecaster)
+        model = final if is_deployed else XGBoostForecaster("B").fit(y, exog)
+        out = sales_drivers(model, y, exog)
+        out["is_forecast_model"] = is_deployed
+        out["surrogate_validation_wape"] = surrogate_wape
+        return out
+    except Exception as exc:  # explanations are optional; the forecast must still be saved
+        log(f"sales drivers failed: {exc}")
+        return None

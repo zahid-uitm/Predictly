@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { Pressable, RefreshControl, Text, View } from 'react-native';
 
 import { useEvaluationQuery, useForecastQuery } from '@/api/api';
 import type { Forecast, ForecastPoint } from '@/api/types';
@@ -107,17 +107,25 @@ function ForecastBody({
       </View>
 
       <Card title="Actual vs forecast">
-        <ForecastChart history={f.history} forecast={f.forecast} coverage={f.interval.coverage} />
+        <ForecastChart
+          history={f.history}
+          forecast={f.forecast}
+          coverage={f.interval.coverage}
+          innerCoverage={f.interval.inner_coverage ?? null}
+        />
         <Text style={[styles.muted, { fontSize: 12 }]}>
-          The shaded band is an {pct}% range: on most days, sales should land inside it.
+          {f.interval.inner_coverage
+            ? `The darker band is a ${Math.round(f.interval.inner_coverage * 100)}% range (about half of days land inside it); the lighter band is an ${pct}% range (most days).`
+            : `The shaded band is an ${pct}% range: on most days, sales should land inside it.`}
           {tested != null ? ` When tested on recent weeks the model had not seen, it held ${Math.round(tested * 100)}% of the time.` : ''}
         </Text>
       </Card>
 
       <Card title="Day by day">
+        <Text style={[styles.muted, { marginTop: -space.xs }]}>Tap a day to see why it is forecast that way.</Text>
         <View style={{ gap: 0 }}>
           {f.forecast.map((p, i) => (
-            <DayRow key={p.date} p={p} last={i === f.forecast.length - 1} />
+            <DayRow key={p.date} p={p} horizon={f.horizon} last={i === f.forecast.length - 1} />
           ))}
         </View>
       </Card>
@@ -132,26 +140,36 @@ function ForecastBody({
         <Link href="/model" style={{ color: colors.primary, fontWeight: '600', fontSize: 15 }}>
           How accurate is this forecast? →
         </Link>
+        <Link href="/drivers" style={{ color: colors.primary, fontWeight: '600', fontSize: 15 }}>
+          What drives your sales? →
+        </Link>
       </Card>
     </>
   );
 }
 
-function DayRow({ p, last }: { p: ForecastPoint; last: boolean }) {
+function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last: boolean }) {
   return (
-    <View
-      style={{
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint="Shows why this day is forecast this way"
+      onPress={() => router.push({ pathname: '/day/[date]', params: { date: p.date, horizon: String(horizon) } })}
+      style={({ pressed }) => ({
         paddingVertical: space.md,
         borderBottomWidth: last ? 0 : 1,
         borderBottomColor: colors.border,
         gap: 4,
-      }}
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: space.sm }}>
         <Text style={[styles.body, { fontWeight: '500' }]}>
           {weekday(p.date)}, {formatDate(p.date, false)}
         </Text>
-        <Text style={[styles.body, { fontWeight: '600' }]}>{formatRM(p.yhat)}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Text style={[styles.body, { fontWeight: '600' }]}>{formatRM(p.yhat)}</Text>
+          <Feather name="chevron-right" size={16} color={colors.muted} />
+        </View>
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm, alignItems: 'center' }}>
         <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap', flex: 1 }}>
@@ -162,7 +180,7 @@ function DayRow({ p, last }: { p: ForecastPoint; last: boolean }) {
           {formatRM(p.lower)} – {formatRM(p.upper)}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

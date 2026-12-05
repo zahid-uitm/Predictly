@@ -77,7 +77,17 @@ function Body({ e }: { e: Evaluation }) {
                 ? 'In testing it was hit less often, so treat the range as too narrow: real swings can be bigger.'
                 : 'In testing it was hit more often, so the range is on the cautious (wide) side.'}
         </Text>
+        {e.intervals_50 ? (
+          <Text style={styles.muted}>
+            The darker inner range aims for {pct(e.intervals_50.coverage, 0)} of days
+            {e.interval_coverage?.test_50?.coverage != null
+              ? ` and held on ${pct(e.interval_coverage.test_50.coverage, 0)} in testing.`
+              : '.'}
+          </Text>
+        ) : null}
       </Card>
+
+      <RangeWidening e={e} />
 
       <Card title="Models compared">
         <Text style={styles.muted}>
@@ -123,6 +133,48 @@ function Body({ e }: { e: Evaluation }) {
         </Text>
       </Card>
     </>
+  );
+}
+
+const ratioPct = (r: number) => `${r >= 1 ? '+' : '−'}${Math.abs((r - 1) * 100).toFixed(0)}%`;
+
+/** How far actual sales landed from the forecast, by how far ahead the forecast was made. */
+function RangeWidening({ e }: { e: Evaluation }) {
+  const rows = e.intervals.buckets
+    .filter(([lo]) => lo <= e.max_horizon)
+    .map(([lo, hi]) => {
+      const key = `${lo}-${hi}`;
+      const outer = e.intervals.quantiles[key];
+      const inner = e.intervals_50?.quantiles[key];
+      return outer ? { key, label: `${lo}–${Math.min(hi, e.max_horizon)} days ahead`, outer, inner } : null;
+    })
+    .filter((r): r is NonNullable<typeof r> => r != null);
+  if (!rows.length) return null;
+  return (
+    <Card title="Range by distance ahead">
+      <Text style={styles.muted}>
+        Actual sales compared with the forecast on past days, by how far ahead the forecast was made.
+      </Text>
+      {rows.map((r) => (
+        <View key={r.key} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm }}>
+          <Text style={styles.body}>{r.label}</Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={[styles.body, { fontWeight: '600' }]}>
+              {ratioPct(r.outer[0])} to {ratioPct(r.outer[1])}
+            </Text>
+            {r.inner ? (
+              <Text style={[styles.muted, { fontSize: 13 }]}>
+                half of days: {ratioPct(r.inner[0])} to {ratioPct(r.inner[1])}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      ))}
+      <Text style={[styles.muted, { fontSize: 12 }]}>
+        Bold figures cover {pct(e.intervals.coverage, 0)} of days. These percentages build the shaded ranges on the
+        forecast chart.
+      </Text>
+    </Card>
   );
 }
 

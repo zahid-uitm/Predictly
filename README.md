@@ -80,5 +80,5 @@ Dates can be `YYYY-MM-DD` or `DD/MM/YYYY`. Common aliases such as `qty`, `sku` a
 - [x] Step 4: FastAPI, database, model serving, auth
 - [x] Step 5: Expo mobile app: login, CSV import with validation preview, dashboard
 - [x] Step 6: Forecast screen with 80% ranges, product list + demand detail (`GET /analytics/products/{id}`), plain-language model evaluation
-- [ ] Step 7: SHAP explanations and uncertainty visualisation
+- [x] Step 7: Explanations and uncertainty (`backend/app/ml/explain.py`). "Why this forecast" (`GET /forecasts/explanation`, tap a day on the Forecast tab) explains the model actually in use: exact TreeSHAP for XGBoost, fitted calendar effects for SARIMAX, the averaged source days for baseline rules. "What drives your sales" (`GET /models/drivers`) is SHAP on an XGBoost fitted to the history, labelled as a surrogate when it is not the forecast model (needs about 10 months of data). Forecasts now carry nested 50% and 80% ranges, shown as a fan chart and per-day range bar; the accuracy screen shows the range by distance ahead and tested coverage of both. Models trained before this step need a retrain to get drivers and the 50% range.
 - [ ] Step 8: Integration tests, docs, Docker deployment

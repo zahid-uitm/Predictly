@@ -38,6 +38,12 @@ flowchart TD
    - the winner and the best baseline are then scored once on a held-out test period;
    - empirical 80% and 50% intervals are fitted on validation residuals by lead time and their coverage is checked on test;
    - the final model is refit on all data and saved to the registry with its metadata; it becomes the active model.
+   - unusual periods (`app/services/periods.py`): days the owner marked (lockdown, renovation...) are set to missing
+     before training, like closed days, so models skip them and accuracy checks do not score them. If that would leave
+     fewer than 14 usable days in the latest 4 weeks, days in that window are kept (forecasts start from them).
+   - drift (`app/ml/drift.py`): before the new model replaces the old one, sales after the old model's data are checked
+     against its 80% ranges, only when the data continues the same history (last 4 weeks unchanged). The result is stored
+     with the new model and shown in the app with the two readings: a one-off to mark, or a lasting change.
    - product forecasts (`app/ml/product_forecast.py`, needs 120+ days): one global XGBoost across all products predicts
      units 1-14 days ahead (direct multi-horizon, features relative to each product's 28-day level). Per product, on a
      validation window, it keeps whichever of the model and the 4-week weekday rule was more accurate, and flags the

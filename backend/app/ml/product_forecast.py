@@ -185,6 +185,7 @@ class ProductForecaster:
     history: pd.DataFrame | None = None            # last ~2 months of wide units (enough for every feature)
     intervals: dict[str, dict] = field(default_factory=dict)
     share_ratio: dict[str, list[float]] = field(default_factory=dict)   # units per RM, Mon..Sun
+    raw_history: pd.DataFrame | None = None        # same window before unusual days were left out (for display)
     name: str = "products_xgboost"
 
     @property
@@ -264,10 +265,15 @@ def _share_ratios(q: pd.DataFrame, business_sales: pd.Series) -> dict[str, list[
     return out
 
 
-def train_products(df: pd.DataFrame, business_sales: pd.Series,
-                   log: Callable[[str], None] = lambda _: None) -> tuple[ProductForecaster, dict]:
-    """Train, validate and test the product model; returns (fitted forecaster, summary metadata)."""
-    q = wide_units(df)
+def train_products(df: pd.DataFrame, business_sales: pd.Series, log: Callable[[str], None] = lambda _: None,
+                   left_out: list[str] | None = None) -> tuple[ProductForecaster, dict]:
+    """Train, validate and test the product model; returns (fitted forecaster, summary metadata).
+
+    ``left_out``: ISO dates of unusual periods, treated as missing (like closed days)."""
+    raw_q = wide_units(df)
+    q = raw_q.copy()
+    if left_out:
+        q.loc[q.index.isin(pd.to_datetime(left_out))] = np.nan
     T = len(q)
     if T < MIN_DAYS:
         raise NotEnoughHistory(f"Product forecasts need at least {MIN_DAYS} days of sales history; found {T}.")
@@ -329,9 +335,10 @@ def train_products(df: pd.DataFrame, business_sales: pd.Series,
 
     # 3) final model on all rows, used for real forecasts
     model = _fit(full) if any(v == "model" for v in status.values()) else None
-    fc = ProductForecaster(products=products, status=status, model=model,
-                           history=q.iloc[-(LEVEL_DAYS + 7 * 4 + 7):].copy(), intervals=intervals,
-                           share_ratio=_share_ratios(q, business_sales))
+    keep = LEVEL_DAYS + 7 * 8 + 7
+    fc = ProductForecaster(products=products, status=status, model=model, history=q.iloc[-keep:].copy(),
+                           intervals=intervals, share_ratio=_share_ratios(q, business_sales),
+                           raw_history=raw_q.iloc[-keep:].copy())
 
     # Overall test error of the forecasts actually shown (each product's chosen method) vs the weekday rule.
     use_model = np.array([status[p] == "model" for p in products])

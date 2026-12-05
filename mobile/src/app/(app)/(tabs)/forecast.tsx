@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, Text, View } from 'react-native';
 
 import { useEvaluationQuery, useForecastQuery } from '@/api/api';
 import type { Forecast, ForecastPoint } from '@/api/types';
+import { DriftNotice } from '@/components/DriftNotice';
 import { ForecastChart } from '@/components/ForecastChart';
 import { TrainingStatus } from '@/components/TrainingStatus';
 import { Banner, Bullet, Button, Card, Figure, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
@@ -84,6 +85,7 @@ function ForecastBody({
 
   return (
     <>
+      <DriftNotice drift={f.drift} />
       {options.length > 1 ? <Segmented options={options} value={horizon} onChange={onHorizon} /> : null}
       <Text style={[styles.muted, { marginTop: -space.sm }]}>
         {t('fc.dates', { start: formatDate(first), end: formatDate(last), last: formatDate(f.model.data_end) })}

@@ -1,10 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
+import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 
 import { useEvaluationQuery } from '@/api/api';
 import type { Evaluation, Metrics } from '@/api/types';
-import { Banner, Button, Card, Collapsible, Loading, Screen, styles } from '@/components/ui';
+import { Banner, Button, Card, Collapsible, LinkRow, Loading, Screen, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n, type TKey } from '@/i18n';
 import { errorMessage, formatDate, formatRM } from '@/lib/format';
@@ -61,6 +62,12 @@ function Body({ e }: { e: Evaluation }) {
   return (
     <>
       {e.synthetic_data ? <Banner tone="warning">{t('common.synthetic')}</Banner> : null}
+      {e.unusual_periods?.days_left_out ? (
+        <Card>
+          <Text style={styles.body}>{t('acc.leftOut', { n: e.unusual_periods.days_left_out })}</Text>
+          <LinkRow label={`${t('acct.periodsOpen')} →`} onPress={() => router.push('/periods')} />
+        </Card>
+      ) : null}
 
       <Card title={t('acc.trustTitle')}>
         <View

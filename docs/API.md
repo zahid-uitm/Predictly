@@ -20,9 +20,19 @@ All endpoints except `/health`, `/auth/register` and `/auth/login` need `Authori
 | GET | `/models/status` | Latest training job | `queued`, `running`, `ready`, `failed` (+ `error`) |
 | GET | `/models/evaluation` | Tier, candidates, validation and test metrics, intervals and coverage | |
 | GET | `/models/drivers` | SHAP sales drivers (weekday, events, importance) | 404 with a reason for small histories or old models |
-| GET | `/forecasts` | Daily forecast with 80% (and 50%) ranges and recent history | `horizon` up to the model's `max_horizon`, else 422; 409 without a model |
+| GET | `/forecasts` | Daily forecast with 80% (and 50%) ranges, recent history and `drift` (see below) | `horizon` up to the model's `max_horizon`, else 422; 409 without a model |
 | GET | `/forecasts/explanation` | Per-day explanation of the same forecast | `method`: `shap`, `sarimax_effects`, `weekday_average`, `seasonal_naive` |
 | GET | `/forecasts/products` | Expected units per product over the next `horizon` days (1-14), vs the last `horizon` days | `status` per product: `model`, `weekday`, `share` (rough top-down), `unpredictable`, `too_new`, `inactive`; 409 without a model or for models trained before product forecasts |
 | GET | `/forecasts/products/{id}` | One product's day-by-day unit forecast with an 80% range (none for `share`) and its last 28 days | 404 for unknown products |
+| GET | `/periods` | Unusual periods marked by the owner, whether each is applied to the active model, and `needs_retrain` | |
+| POST | `/periods` | Mark `{start, end, label}` as not normal trading (left out of training at the next retrain) | 201; 422 with a plain message for bad dates or an empty name |
+| DELETE | `/periods/{id}` | Remove a marked period | 404 for unknown or another business's period |
 
 Errors are JSON `{"detail": "..."}` with a human-readable message the app shows as is.
+
+### Drift
+
+`drift` (on `/forecasts` and `/models/evaluation`) compares sales that arrived after the previous model's data with
+that model's 80% ranges. It is `null` when there was nothing to compare (first training, or a different dataset), else
+`{status: "drift" | "ok", start, end, days_checked, outside, above, below, direction, gap_pct, points}`. `drift` means at
+least half the checked days (and at least 3) fell outside, or the 3 latest did.

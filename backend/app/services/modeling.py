@@ -16,9 +16,11 @@ from app.db.models import Dataset, TrainedModel
 from app.db.session import new_session
 from app.ml import registry
 from app.ml.explain import explain_forecast
+from app.ml.drift import check_drift
 from app.ml.forecast import make_forecast
 from app.ml.product_forecast import NotEnoughHistory, round_units, train_products
 from app.ml.training import train_series
+from app.services.periods import apply_mask, list_periods, mask_for
 from app.services.sales_repo import load_sales
 
 log = logging.getLogger("predictly.training")
@@ -66,11 +68,16 @@ def run_training_job(job_id: int) -> None:
             df = load_sales(db, job.business_id)
             if df.empty:
                 raise ValueError("No sales data imported.")
-            y = daily_outlet_sales(df)["net_sales"]
+            y_raw = daily_outlet_sales(df)["net_sales"]
+            unusual = mask_for(list_periods(db, job.business_id), y_raw)
+            y = apply_mask(y_raw, unusual)
             model, meta = train_series(y, log=lambda m: log.info("[job %s] %s", job_id, m))
             synthetic = db.execute(select(Dataset.is_synthetic).where(Dataset.business_id == job.business_id)).scalars().all()
             meta["synthetic_data"] = bool(synthetic) and all(synthetic)
-            meta["products"] = _train_products(df, y, job.business_id, job_id)
+            meta["unusual_periods"] = unusual
+            meta["recent_history"] = _recent_history(y_raw)
+            meta["drift"] = _drift_vs_previous(db, job.business_id, y_raw, job_id)
+            meta["products"] = _train_products(df, y, job.business_id, job_id, unusual["dates"])
             artifact_id = registry.save_model(model, meta, namespace=namespace(job.business_id))
             db.execute(update(TrainedModel).where(TrainedModel.business_id == job.business_id).values(is_active=False))
             job.status, job.artifact_id, job.model_name = "ready", artifact_id, model.name
@@ -84,10 +91,53 @@ def run_training_job(job_id: int) -> None:
         db.close()
 
 
-def _train_products(df: pd.DataFrame, y: pd.Series, business_id: int, job_id: int) -> dict:
+RECENT_HISTORY_DAYS = 28
+
+
+def _recent_history(y: pd.Series) -> dict:
+    """Last 4 weeks of daily sales as trained on, to recognise the same history at the next training."""
+    return {str(d.date()): (None if pd.isna(v) else round(float(v), 2)) for d, v in y.iloc[-RECENT_HISTORY_DAYS:].items()}
+
+
+def _same_history(y: pd.Series, recent: dict) -> bool:
+    for d, v in recent.items():
+        now = y.get(pd.Timestamp(d))
+        if v is None or now is None or pd.isna(now):
+            if not ((v is None) and (now is None or pd.isna(now))):
+                return False
+        elif abs(float(now) - v) > max(0.01 * abs(v), 0.05):
+            return False
+    return True
+
+
+def _drift_vs_previous(db: Session, business_id: int, y: pd.Series, job_id: int) -> dict | None:
+    """Compare sales after the active model's data with that model's forecast ranges.
+
+    Only when the new data continues the same history (an append, or a re-upload with more days): a different
+    dataset says nothing about the old forecast. Never fails training."""
+    try:
+        prev = active_model(db, business_id)
+        meta = (prev.metadata_json or {}) if prev else {}
+        recent = meta.get("recent_history")
+        if not prev or not prev.artifact_id or not recent or not _same_history(y, recent):
+            return None
+        old_end = pd.Timestamp(meta["data_range"]["end"])
+        new_days = (y.index.max() - old_end).days
+        if new_days < 1:
+            return None
+        model, full_meta = registry.load_model(prev.artifact_id, namespace=namespace(business_id))
+        fc = make_forecast(model, full_meta, min(new_days, int(full_meta.get("max_horizon", 14))))
+        return check_drift(fc, y)
+    except Exception as exc:
+        log.error("Drift check failed for job %s: %s", job_id, exc)
+        return None
+
+
+def _train_products(df: pd.DataFrame, y: pd.Series, business_id: int, job_id: int,
+                    left_out: list[str] | None = None) -> dict:
     """Product forecasts are an extra: a failure is recorded on the metadata, never fails the job."""
     try:
-        fc, pmeta = train_products(df, y, log=lambda m: log.info("[job %s] %s", job_id, m))
+        fc, pmeta = train_products(df, y, log=lambda m: log.info("[job %s] %s", job_id, m), left_out=left_out)
         artifact_id = registry.save_model(fc, pmeta, set_latest=False, namespace=namespace(business_id))
         return {"artifact_id": artifact_id, **pmeta}
     except NotEnoughHistory as exc:
@@ -100,7 +150,7 @@ def _train_products(df: pd.DataFrame, y: pd.Series, business_id: int, job_id: in
 def _public_meta(meta: dict) -> dict:
     keys = ["synthetic_data", "target", "tier", "selected", "feature_set", "data_range", "max_horizon",
             "evaluation_plan", "candidates", "validation", "test", "best_baseline", "intervals", "intervals_50",
-            "interval_coverage", "drivers", "products"]
+            "interval_coverage", "drivers", "products", "unusual_periods", "drift", "recent_history"]
     return {k: meta.get(k) for k in keys}
 
 
@@ -161,6 +211,7 @@ def forecast_for_business(db: Session, business_id: int, horizon: int, history_d
                      "inner_coverage": (meta.get("intervals_50") or {}).get("coverage"),
                      "inner_test_coverage": cov50.get("coverage")},
         "warnings": warnings,
+        "drift": meta.get("drift"),
     }
 
 
@@ -171,7 +222,7 @@ def explanation_for_business(db: Session, business_id: int, horizon: int) -> dic
         raise LookupError("No trained model is available yet.")
     model, meta = registry.load_model(job.artifact_id, namespace=namespace(business_id))
     fc = make_forecast(model, meta, horizon).set_index("date")
-    y = daily_outlet_sales(load_sales(db, business_id))["net_sales"]
+    y = apply_mask(daily_outlet_sales(load_sales(db, business_id))["net_sales"], meta.get("unusual_periods"))
     exp = explain_forecast(model, meta, horizon, y)
     cal = build_calendar(fc.index.min(), fc.index.max())
     for day in exp["days"]:
@@ -237,7 +288,8 @@ def _product_item(pid: str, fc, pmeta: dict, preds: dict, catalog: dict, horizon
     f = preds.get(pid)
     if status in FORECAST_STATUSES and (f is None or f["yhat"].isna().any()):
         status = "unpredictable"  # e.g. the business forecast is shorter than the requested horizon
-    recent = fc.history[pid].iloc[-horizon:]
+    raw = fc.raw_history if getattr(fc, "raw_history", None) is not None else fc.history
+    recent = raw[pid].iloc[-horizon:]
     recent_total = float(recent.fillna(0).sum()) if recent.notna().any() else None
     total = float(f["yhat"].sum()) if status in FORECAST_STATUSES else None
     test = (pmeta["products"].get(pid) or {}).get("test") or {}
@@ -298,7 +350,8 @@ def product_forecast_detail(db: Session, business_id: int, product_id: str, hori
                 **({"lower": round_units(r["lower"]), "upper": round_units(r["upper"])} if "lower" in f else {}),
                 "holiday": hol or None,
             })
-    hist = fc.history[product_id].iloc[-28:]
+    raw = fc.raw_history if getattr(fc, "raw_history", None) is not None else fc.history
+    hist = raw[product_id].iloc[-28:]
     return {
         **item,
         "horizon": horizon,

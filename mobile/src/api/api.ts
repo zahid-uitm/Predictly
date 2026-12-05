@@ -27,6 +27,7 @@ import type {
   SalesTrend,
   TokenResponse,
   TrainingJob,
+  UnusualPeriods,
 } from './types';
 
 const rawBaseQuery = fetchBaseQuery({
@@ -73,7 +74,7 @@ export interface ImportArgs {
 export const predictlyApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model'],
+  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model', 'Periods'],
   endpoints: (b) => ({
     login: b.mutation<TokenResponse, { email: string; password: string }>({
       query: ({ email, password }) => ({
@@ -143,6 +144,16 @@ export const predictlyApi = createApi({
       invalidatesTags: ['Training'],
     }),
 
+    periods: b.query<UnusualPeriods, void>({ query: () => '/periods', providesTags: ['Periods', 'Model', 'Training'] }),
+    addPeriod: b.mutation<UnusualPeriods, { start: string; end: string; label: string }>({
+      query: (body) => ({ url: '/periods', method: 'POST', body }),
+      invalidatesTags: ['Periods'],
+    }),
+    deletePeriod: b.mutation<UnusualPeriods, number>({
+      query: (id) => ({ url: `/periods/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Periods'],
+    }),
+
     trainingStatus: b.query<TrainingJob, void>({ query: () => '/models/status', providesTags: ['Training'] }),
   }),
 });
@@ -166,4 +177,7 @@ export const {
   useProductForecastQuery,
   useRetrainMutation,
   useTrainingStatusQuery,
+  usePeriodsQuery,
+  useAddPeriodMutation,
+  useDeletePeriodMutation,
 } = predictlyApi;

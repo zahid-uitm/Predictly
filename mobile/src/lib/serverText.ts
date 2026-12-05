@@ -32,6 +32,11 @@ export function serverMessage(msg: string): string {
   if (m.startsWith('Sales drivers need')) return t('srv.driversNeedHistory');
   if (m.startsWith('This model was trained before sales drivers')) return t('srv.driversRetrain');
   if (m.startsWith('Interrupted by a server restart')) return t('srv.interrupted');
+  if (m === 'Give the period a short name.') return t('srv.perName');
+  if (m === 'The end date must be on or after the start date.') return t('srv.perOrder');
+  if (m === 'The start date is too far in the past.') return t('srv.perOld');
+  if (m === 'Unusual periods can only be marked up to today.') return t('srv.perFuture');
+  if (m === 'Unusual period not found.') return t('srv.perGone');
   if (m.startsWith('This model was trained before product forecasts')) return t('srv.productsRetrain');
   if (m.startsWith('Product forecasts could not be trained')) return t('srv.productsFailed');
   if (m.startsWith('All candidate models failed')) return t('srv.allFailed');

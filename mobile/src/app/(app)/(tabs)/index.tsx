@@ -14,6 +14,7 @@ import {
 } from '@/api/api';
 import type { Kpis, Overview, Products, SalesTrend } from '@/api/types';
 import { DailyLineChart, ShareBars, WeekdayChart } from '@/components/charts';
+import { DriftNotice } from '@/components/DriftNotice';
 import { TrainingStatus } from '@/components/TrainingStatus';
 import { Banner, Bullet, Button, Card, Figure, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
@@ -201,6 +202,8 @@ function NextWeek() {
   const s = forecast.data ? summarise(forecast.data.forecast) : null;
 
   return (
+    <>
+    <DriftNotice drift={forecast.data?.drift} />
     <Card style={{ borderColor: colors.primary, borderWidth: 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
         <Feather name="trending-up" size={18} color={colors.primary} />
@@ -224,6 +227,7 @@ function NextWeek() {
         </>
       )}
     </Card>
+    </>
   );
 }
 

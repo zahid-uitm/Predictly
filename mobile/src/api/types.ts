@@ -180,6 +180,7 @@ export interface Forecast {
     inner_test_coverage?: number | null;
   };
   warnings: string[];
+  drift?: Drift | null;
 }
 
 export interface Metrics {
@@ -199,6 +200,11 @@ export interface Evaluation {
   trained_at: string | null;
   synthetic_data: boolean;
   target: string;
+  unusual_periods?: {
+    days_left_out: number;
+    recent_kept: boolean;
+    periods: { label: string; start: string; end: string; days_left_out: number }[];
+  } | null;
   tier: 'full' | 'medium' | 'small';
   selected: string;
   feature_set: string | null;
@@ -319,4 +325,36 @@ export interface ProductForecastDetail extends ProductForecastItem {
   test_coverage: number | null;
   forecast: { date: string; h: number; yhat: number; lower?: number; upper?: number; holiday: string | null }[];
   history: { date: string; actual: number | null }[];
+}
+
+/** Sales after the previous model's data compared with its forecast ranges (backend/app/ml/drift.py). */
+export interface Drift {
+  status: 'drift' | 'ok';
+  start: string;
+  end: string;
+  days_checked: number;
+  outside: number;
+  above: number;
+  below: number;
+  direction: 'lower' | 'higher' | null;
+  gap_pct: number;
+  points: { date: string; actual: number; yhat: number; lower: number; upper: number }[];
+}
+
+export interface UnusualPeriod {
+  id: number;
+  start: string;
+  end: string;
+  label: string;
+  days: number;
+  applied: boolean;
+  days_left_out: number | null;
+}
+
+export interface UnusualPeriods {
+  items: UnusualPeriod[];
+  has_model: boolean;
+  needs_retrain: boolean;
+  days_left_out: number;
+  recent_kept: boolean;
 }

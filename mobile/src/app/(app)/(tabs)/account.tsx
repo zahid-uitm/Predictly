@@ -37,6 +37,10 @@ export default function AccountScreen() {
         />
         <Text style={styles.muted}>{t('theme.note')}</Text>
       </Card>
+      <Card title={t('screen.periods')}>
+        <Text style={styles.muted}>{t('acct.periodsNote')}</Text>
+        <LinkRow label={`${t('acct.periodsOpen')} →`} onPress={() => router.push('/periods')} />
+      </Card>
       <Card title={t('acct.help')}>
         <Text style={styles.muted}>{t('acct.helpNote')}</Text>
         <LinkRow label={`${t('acct.help')} →`} onPress={() => router.push('/help')} />

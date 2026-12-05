@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api.routers import analytics, auth, datasets, forecasts
+from app.api.routers import analytics, auth, datasets, forecasts, periods
 from app.core.config import get_settings
 from app.db.session import init_db
 from app.ml.training import InsufficientHistory
@@ -53,7 +53,7 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok", "version": __version__}
 
-    for r in (auth.router, datasets.router, analytics.router, forecasts.router):
+    for r in (auth.router, datasets.router, analytics.router, forecasts.router, periods.router):
         app.include_router(r)
     return app
 

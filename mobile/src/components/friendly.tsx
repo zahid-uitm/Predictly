@@ -419,3 +419,54 @@ export function SectionHeader({ icon, title, subtitle, tone = 'primary' }: { ico
     </FadeIn>
   );
 }
+
+/** "8 in 10" as ten dots that fill one after another: easier to grasp than "82%". */
+export function DotMeter({ filled, total = 10, tone = 'success' }: { filled: number; total?: number; tone?: Tone }) {
+  useTheme();
+  const c = toneColors(tone);
+  return (
+    <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }} accessible accessibilityLabel={`${filled} / ${total}`}>
+      {Array.from({ length: total }, (_, i) => (
+        <Dot key={i} on={i < filled} color={c.fg} delay={150 + i * 70} />
+      ))}
+    </View>
+  );
+}
+
+function Dot({ on, color, delay }: { on: boolean; color: string; delay: number }) {
+  useTheme();
+  const g = useGrow(delay, 350);
+  return (
+    <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' }}>
+      {on ? (
+        <Animated.View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: color, transform: [{ scale: g }] }} />
+      ) : null}
+    </View>
+  );
+}
+
+/** A tappable row that opens another screen: icon, label, arrow. */
+export function LinkTile({ icon, label, sub, onPress, tone = 'primary' }: { icon: IconName; label: string; sub?: string; onPress: () => void; tone?: Tone }) {
+  useTheme();
+  return (
+    <PressableScale
+      accessibilityRole="link"
+      onPress={onPress}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.md,
+        backgroundColor: colors.trackSoft,
+        borderRadius: radius.md,
+        padding: space.md,
+      }}
+    >
+      <IconBubble icon={icon} tone={tone} size={36} />
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text style={[styles.body, { fontWeight: '600' }]}>{label}</Text>
+        {sub ? <Text style={[styles.muted, { fontSize: 12 }]}>{sub}</Text> : null}
+      </View>
+      <Feather name="chevron-right" size={18} color={colors.muted} />
+    </PressableScale>
+  );
+}

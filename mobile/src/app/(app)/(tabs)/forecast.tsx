@@ -8,8 +8,8 @@ import type { Forecast, ForecastPoint } from '@/api/types';
 import { DriftNotice } from '@/components/DriftNotice';
 import { ForecastChart } from '@/components/ForecastChart';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { DayChip, GrowBar, IconBubble, TipRow, WeekStrip } from '@/components/friendly';
-import { Banner, Button, Card, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
+import { DayChip, DotMeter, GrowBar, IconBubble, LinkTile, TipRow, WeekStrip } from '@/components/friendly';
+import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { summarise } from '@/lib/forecastSummary';
@@ -155,11 +155,18 @@ function ForecastBody({
           coverage={f.interval.coverage}
           innerCoverage={f.interval.inner_coverage ?? null}
         />
-        <Text style={[styles.muted, { fontSize: 12 }]}>
-          {t('fc.chartNote')}
-          {tested != null ? ` ${t('fc.tested', { pct: pct0(tested * 100) })}` : ''}
-        </Text>
       </Card>
+
+      {tested != null ? (
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <IconBubble icon="shield" tone="success" size={40} />
+            <Text style={[styles.cardTitle, { flex: 1 }]}>{t('fc.trustTitle')}</Text>
+          </View>
+          <DotMeter filled={Math.round(tested * 10)} />
+          <Text style={styles.body}>{t('fc.trustBody', { n: Math.round(tested * 10) })}</Text>
+        </Card>
+      ) : null}
 
       <Card title={t('fc.dayByDay')}>
         <Text style={[styles.muted, { marginTop: -space.xs }]}>{t('fc.tapDay')}</Text>
@@ -177,13 +184,13 @@ function ForecastBody({
         </View>
       </Card>
 
-      <Card>
+      <Card title={t('fc.moreTitle')}>
+        <LinkTile icon="target" label={t('fc.tileAccuracy')} sub={t('fc.tileAccuracySub')} onPress={() => router.push('/model')} />
+        <LinkTile icon="bar-chart-2" tone="accent" label={t('fc.tileDrivers')} sub={t('fc.tileDriversSub')} onPress={() => router.push('/drivers')} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Feather name="cpu" size={16} color={colors.muted} />
-          <Text style={[styles.muted, { flex: 1 }]}>{t('fc.method', { name: modelName(f.model.name) })}</Text>
+          <Feather name="cpu" size={14} color={colors.muted} />
+          <Text style={[styles.muted, { flex: 1, fontSize: 12 }]}>{t('fc.method', { name: modelName(f.model.name) })}</Text>
         </View>
-        <LinkRow label={t('fc.howAccurate')} onPress={() => router.push('/model')} />
-        <LinkRow label={t('fc.whatDrives')} onPress={() => router.push('/drivers')} />
       </Card>
     </>
   );

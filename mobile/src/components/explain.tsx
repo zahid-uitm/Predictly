@@ -1,10 +1,12 @@
-import { Text, View } from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
+import { Animated, Text, View } from 'react-native';
 
 import type { Contribution } from '@/api/types';
 import { styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { formatRM } from '@/lib/format';
+import { FadeIn, useGrow } from '@/lib/motion';
 import { factorLabel } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
@@ -156,34 +158,43 @@ export function Waterfall({
 
   return (
     <View style={{ gap: space.md }}>
-      <WaterRow label={baseLabel} value={formatRM(base)} muted>
+      <WaterRow label={baseLabel} value={formatRM(base)} muted index={0}>
         <Marker at={pct(base)} color={colors.muted} />
       </WaterRow>
       {rows.map((r, i) => {
         const from = points[i];
         const to = points[i + 1];
-        const left = Math.min(pct(from), pct(to));
         const width = Math.max(Math.abs(pct(to) - pct(from)), 1.5);
         return (
-          <WaterRow key={r.key} label={r.label} value={signedRM(r.value)}>
-            <View
-              style={{
-                position: 'absolute',
-                left: `${left}%`,
-                width: `${width}%`,
-                height: 12,
-                top: 4,
-                borderRadius: 3,
-                backgroundColor: r.value >= 0 ? colors.primary : colors.accent,
-              }}
-            />
+          <WaterRow key={r.key} label={r.label} value={signedRM(r.value)} icon={r.value >= 0 ? 'arrow-up-right' : 'arrow-down-right'} index={i + 1}>
+            <StepBar from={pct(from)} width={width} up={r.value >= 0} delay={200 + i * 120} />
           </WaterRow>
         );
       })}
-      <WaterRow label={totalLabel ?? t('day.result')} value={formatRM(total)} bold>
+      <WaterRow label={totalLabel ?? t('day.result')} value={formatRM(total)} bold index={rows.length + 1}>
         <Marker at={pct(total)} color={colors.text} />
       </WaterRow>
     </View>
+  );
+}
+
+/** One step of the waterfall, growing from where the previous step ended: right for up, left for down. */
+function StepBar({ from, width, up, delay }: { from: number; width: number; up: boolean; delay: number }) {
+  useTheme();
+  const g = useGrow(delay, 600);
+  const w = g.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${width}%`] });
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        ...(up ? { left: `${from}%` } : { right: `${100 - from}%` }),
+        width: w,
+        height: 12,
+        top: 4,
+        borderRadius: 3,
+        backgroundColor: up ? colors.primary : colors.accent,
+      }}
+    />
   );
 }
 
@@ -193,24 +204,29 @@ function WaterRow({
   children,
   bold,
   muted,
+  icon,
+  index = 0,
 }: {
   label: string;
   value: string;
   children: React.ReactNode;
   bold?: boolean;
   muted?: boolean;
+  icon?: 'arrow-up-right' | 'arrow-down-right';
+  index?: number;
 }) {
   useTheme();
   return (
-    <View style={{ gap: 4 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm }}>
+    <FadeIn delay={index * 90} style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
+        {icon ? <Feather name={icon} size={15} color={icon === 'arrow-up-right' ? colors.primary : colors.accent} /> : null}
         <Text style={[muted ? styles.muted : styles.body, { flex: 1, fontSize: 14, fontWeight: bold ? '700' : '400' }]}>
           {label}
         </Text>
-        <Text style={[styles.body, { fontSize: 14, fontWeight: bold ? '700' : '600' }]}>{value}</Text>
+        <Text style={[styles.body, { fontSize: 14, fontWeight: bold ? '700' : '600', color: icon === 'arrow-down-right' ? colors.accent : colors.text }]}>{value}</Text>
       </View>
       <View style={{ height: 20, backgroundColor: colors.trackSoft, borderRadius: 4 }}>{children}</View>
-    </View>
+    </FadeIn>
   );
 }
 

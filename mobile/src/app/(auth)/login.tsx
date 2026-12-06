@@ -1,12 +1,9 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Text } from 'react-native';
 
 import { useLoginMutation } from '@/api/api';
-import { AuthHeader } from '@/components/AuthHeader';
+import { AuthField, AuthHeader, Benefits, SwitchLink } from '@/components/AuthHeader';
 import { GoogleButton } from '@/components/GoogleButton';
-import { Banner, Button, Card, Field, Screen, styles } from '@/components/ui';
-import { colors } from '@/constants/theme';
+import { Banner, Button, Card, Screen } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { errorMessage } from '@/lib/format';
 import { useAppDispatch } from '@/store';
@@ -35,10 +32,12 @@ export default function LoginScreen() {
 
   return (
     <Screen>
-      <AuthHeader subtitle={t('auth.tagline')} />
+      <AuthHeader title={t('auth.welcomeBack')} subtitle={t('auth.tagline')} />
+      <Benefits />
       <Card>
-        <Field
+        <AuthField
           label={t('auth.email')}
+          icon="mail"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
@@ -46,12 +45,14 @@ export default function LoginScreen() {
           keyboardType="email-address"
           textContentType="emailAddress"
           placeholder="you@business.my"
+          returnKeyType="next"
         />
-        <Field
+        <AuthField
           label={t('auth.password')}
+          icon="lock"
+          password
           value={password}
           onChangeText={setPassword}
-          secureTextEntry
           autoComplete="current-password"
           textContentType="password"
           onSubmitEditing={submit}
@@ -61,12 +62,7 @@ export default function LoginScreen() {
         <Button label={t('auth.login')} onPress={submit} loading={isLoading} disabled={!canSubmit} />
       </Card>
       <GoogleButton />
-      <Text style={[styles.muted, { textAlign: 'center' }]}>
-        {t('auth.newHere')}{' '}
-        <Link href="/register" style={{ color: colors.primary, fontWeight: '600' }}>
-          {t('auth.createAccount')}
-        </Link>
-      </Text>
+      <SwitchLink question={t('auth.newHere')} action={t('auth.createAccount')} href="/register" icon="user-plus" />
     </Screen>
   );
 }

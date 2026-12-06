@@ -1,12 +1,12 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { View } from 'react-native';
 
 import { useRegisterMutation } from '@/api/api';
-import { AuthHeader } from '@/components/AuthHeader';
+import { AuthField, AuthHeader, Check, SwitchLink } from '@/components/AuthHeader';
+import { TipRow } from '@/components/friendly';
 import { GoogleButton } from '@/components/GoogleButton';
-import { Banner, Button, Card, Field, Screen, styles } from '@/components/ui';
-import { colors } from '@/constants/theme';
+import { Banner, Button, Card, Screen } from '@/components/ui';
+import { space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { errorMessage } from '@/lib/format';
 import { useAppDispatch } from '@/store';
@@ -24,8 +24,8 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const passwordTooShort = password.length > 0 && password.length < MIN_PASSWORD;
-  const canSubmit = businessName.trim() !== '' && email.trim() !== '' && password.length >= MIN_PASSWORD;
+  const longEnough = password.length >= MIN_PASSWORD;
+  const canSubmit = businessName.trim() !== '' && email.trim() !== '' && longEnough;
 
   async function submit() {
     if (!canSubmit) return;
@@ -39,11 +39,20 @@ export default function RegisterScreen() {
 
   return (
     <Screen>
-      <AuthHeader subtitle={t('auth.registerTagline')} />
+      <AuthHeader title={t('auth.registerTitle')} subtitle={t('auth.registerSub')} />
       <Card>
-        <Field label={t('auth.businessName')} value={businessName} onChangeText={setBusinessName} placeholder={t('auth.businessPlaceholder')} />
-        <Field
+        <AuthField
+          label={t('auth.businessName')}
+          icon="briefcase"
+          value={businessName}
+          onChangeText={setBusinessName}
+          placeholder={t('auth.businessPlaceholder')}
+          autoCapitalize="words"
+          returnKeyType="next"
+        />
+        <AuthField
           label={t('auth.email')}
+          icon="mail"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
@@ -51,28 +60,31 @@ export default function RegisterScreen() {
           keyboardType="email-address"
           textContentType="emailAddress"
           placeholder="you@business.my"
+          returnKeyType="next"
         />
-        <Field
-          label={t('auth.password')}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoComplete="new-password"
-          textContentType="newPassword"
-          placeholder={t('auth.passwordHint', { n: MIN_PASSWORD })}
-          onSubmitEditing={submit}
-        />
-        {passwordTooShort ? <Text style={styles.muted}>{t('auth.passwordShort', { n: MIN_PASSWORD })}</Text> : null}
+        <View style={{ gap: space.sm }}>
+          <AuthField
+            label={t('auth.password')}
+            icon="lock"
+            password
+            value={password}
+            onChangeText={setPassword}
+            autoComplete="new-password"
+            textContentType="newPassword"
+            placeholder={t('auth.passwordHint', { n: MIN_PASSWORD })}
+            onSubmitEditing={submit}
+            returnKeyType="go"
+          />
+          <Check ok={longEnough} text={t('auth.passwordHint', { n: MIN_PASSWORD })} />
+        </View>
         {error ? <Banner tone="error">{errorMessage(error)}</Banner> : null}
         <Button label={t('auth.create')} onPress={submit} loading={isLoading} disabled={!canSubmit} />
       </Card>
       <GoogleButton />
-      <Text style={[styles.muted, { textAlign: 'center' }]}>
-        {t('auth.haveAccount')}{' '}
-        <Link href="/login" style={{ color: colors.primary, fontWeight: '600' }}>
-          {t('auth.login')}
-        </Link>
-      </Text>
+      <TipRow icon="shield" tone="success" title={t('auth.privateTitle')}>
+        {t('auth.privateBody')}
+      </TipRow>
+      <SwitchLink question={t('auth.haveAccount')} action={t('auth.login')} href="/login" icon="log-in" />
     </Screen>
   );
 }

@@ -2,7 +2,6 @@ import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Text, View } from 'react-native';
 
-import type { ForecastPoint } from '@/api/types';
 import { styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
@@ -101,7 +100,21 @@ const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
  * The coming days as a row of bars that grow in one after another. The busiest day is starred and the
  * quietest marked, so the week reads at a glance; tap a day for its details.
  */
-export function WeekStrip({ points, onDay }: { points: ForecastPoint[]; onDay?: (date: string) => void }) {
+type StripPoint = { date: string; yhat: number; holiday: string | null };
+
+export function WeekStrip({
+  points,
+  onDay,
+  valueLabel = short,
+  spoken = formatRM,
+}: {
+  points: StripPoint[];
+  onDay?: (date: string) => void;
+  /** Label above each bar (RM by default, "6.4k"). */
+  valueLabel?: (v: number) => string;
+  /** Value as read out by a screen reader. */
+  spoken?: (v: number) => string;
+}) {
   useTheme();
   const { t } = useI18n();
   if (points.length === 0) return null;
@@ -128,8 +141,9 @@ export function WeekStrip({ points, onDay }: { points: ForecastPoint[]; onDay?: 
             delay={i * (compact ? 18 : 70)}
             label={label}
             compact={compact}
+            valueLabel={valueLabel}
             onPress={onDay ? () => onDay(p.date) : undefined}
-            a11y={t('week.a11y', { day: formatDayDate(p.date), value: formatRM(p.yhat) })}
+            a11y={t('week.a11y', { day: formatDayDate(p.date), value: spoken(p.yhat) })}
           />
         );
       })}
@@ -159,15 +173,17 @@ function DayColumn({
   delay,
   label,
   compact,
+  valueLabel,
   onPress,
   a11y,
 }: {
-  p: ForecastPoint;
+  p: StripPoint;
   share: number;
   kind: 'busy' | 'quiet' | 'normal';
   delay: number;
   label: string;
   compact: boolean;
+  valueLabel: (v: number) => string;
   onPress?: () => void;
   a11y: string;
 }) {
@@ -188,7 +204,7 @@ function DayColumn({
       </View>
       {!compact ? (
         <Animated.Text style={{ fontSize: 11, fontWeight: kind === 'normal' ? '500' : '700', color: kind === 'busy' ? colors.accent : colors.muted, opacity: g }} numberOfLines={1}>
-          {short(p.yhat)}
+          {valueLabel(p.yhat)}
         </Animated.Text>
       ) : null}
       <View style={{ height: BAR_H, width: '100%', justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -302,5 +318,88 @@ export function TipRow({ icon, tone, title, children, index = 0 }: { icon: IconN
         <Text style={styles.body}>{children}</Text>
       </View>
     </FadeIn>
+  );
+}
+
+/** A small rounded label: "↗ 12%", "new", "steady". */
+export function Pill({ text, tone = 'muted', icon }: { text: string; tone?: Tone; icon?: IconName }) {
+  useTheme();
+  const c = toneColors(tone);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: c.bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+      {icon ? <Feather name={icon} size={12} color={c.fg} /> : null}
+      <Text style={{ fontSize: 12, fontWeight: '600', color: c.fg }}>{text}</Text>
+    </View>
+  );
+}
+
+/** Change against before as a pill; small changes (under `flat` %) read as steady. Down is amber, not red. */
+export function ChangePill({ change, flat = 0, steadyText }: { change: number | null | undefined; flat?: number; steadyText?: string }) {
+  if (change == null) return null;
+  if (Math.abs(change) < flat || change === 0) return <Pill text={steadyText ?? '0%'} icon="minus" />;
+  const up = change > 0;
+  return <Pill text={`${Math.abs(change).toFixed(Math.abs(change) >= 10 ? 0 : 1)}%`} tone={up ? 'success' : 'warning'} icon={up ? 'arrow-up-right' : 'arrow-down-right'} />;
+}
+
+const MEDALS = ['#D4A017', '#A2ABB0', '#B8733E'];
+
+/** Rank in a circle: gold, silver and bronze for the top three. */
+export function Medal({ rank, size = 26 }: { rank: number; size?: number }) {
+  useTheme();
+  const medal = rank >= 1 && rank <= 3;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: medal ? MEDALS[rank - 1] : colors.track,
+      }}
+    >
+      <Text style={{ fontSize: Math.round(size * 0.48), fontWeight: '800', color: medal ? '#FFFFFF' : colors.muted }}>{rank}</Text>
+    </View>
+  );
+}
+
+/** Choices as rounded chips with icons (friendlier than a segmented bar for sorting). */
+export function ChipChoice<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { label: string; value: T; icon: IconName }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  useTheme();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }} accessibilityRole="tablist">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <PressableScale
+            key={o.value}
+            onPress={() => onChange(o.value)}
+            accessibilityLabel={o.label}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: space.md,
+              paddingVertical: 8,
+              borderRadius: 999,
+              backgroundColor: on ? colors.primary : colors.trackSoft,
+              borderWidth: 1,
+              borderColor: on ? colors.primary : colors.border,
+            }}
+          >
+            <Feather name={o.icon} size={14} color={on ? colors.onPrimary : colors.muted} />
+            <Text style={{ fontSize: 14, fontWeight: on ? '700' : '500', color: on ? colors.onPrimary : colors.text }}>{o.label}</Text>
+          </PressableScale>
+        );
+      })}
+    </View>
   );
 }

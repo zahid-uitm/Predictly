@@ -6,11 +6,13 @@ import { RefreshControl, Text, View } from 'react-native';
 import { useProductDetailQuery } from '@/api/api';
 import type { ProductDetail } from '@/api/types';
 import { DailyLineChart, WeekdayChart } from '@/components/charts';
+import { IconBubble, InsightRow, Medal, StatRow, type Tone } from '@/components/friendly';
 import { ProductForecastCard } from '@/components/ProductForecast';
 import { Banner, Button, Card, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { t, useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber, formatPct, formatRM } from '@/lib/format';
+import { FadeIn, useCountUp } from '@/lib/motion';
 import { useTheme } from '@/theme';
 
 const PERIOD_DAYS = [30, 90, 365];
@@ -57,7 +59,6 @@ function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v:
     { label: t('common.year1'), value: 365 },
   ];
   const k = d.kpis;
-  const g = d.growth_pct;
   const subtitle = [d.category, d.product_id, d.unit_price != null ? t('pd.price', { price: formatRM(d.unit_price, 2) }) : null]
     .filter(Boolean)
     .join(' · ');
@@ -72,20 +73,25 @@ function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v:
         {d.previous_kpis ? ` ${t('common.compare', { days: d.period.days })}` : ''}
       </Text>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-        <Kpi label={t('pd.units')} value={formatNumber(k.quantity)} growth={g?.quantity} />
-        <Kpi label={t('pd.sales')} value={formatRM(k.revenue)} growth={g?.revenue} />
-        <Kpi label={t('pd.avgPerDay')} value={formatNumber(k.avg_daily_quantity, 1)} growth={g?.avg_daily_quantity} />
-        <Kpi label={t('pd.avgPrice')} value={formatRM(k.avg_price, 2)} />
-      </View>
+      <HowItSold d={d} />
 
       <Card>
-        <Fact icon="award" text={k.revenue_rank ? t('pd.rank', { rank: k.revenue_rank, n: k.products_in_period ?? '–' }) : t('pd.notSold')} />
-        {k.revenue_share_pct != null ? <Fact icon="pie-chart" text={t('pd.share', { pct: `${k.revenue_share_pct.toFixed(1)}%` })} /> : null}
-        {k.open_days ? (
-          <Fact icon="calendar" text={t('pd.soldOn', { a: k.days_sold ?? 0, b: k.open_days })} />
+        <InsightRow icon="award" tone="accent" index={0}>
+          {k.revenue_rank ? t('pd.rank', { rank: k.revenue_rank, n: k.products_in_period ?? '–' }) : t('pd.notSold')}
+        </InsightRow>
+        {k.revenue_share_pct != null ? (
+          <InsightRow icon="pie-chart" index={1}>
+            {t('pd.share', { pct: `${k.revenue_share_pct.toFixed(1)}%` })}
+          </InsightRow>
         ) : null}
-        <Fact icon="clock" text={t('pd.firstLast', { first: formatDate(d.first_sold), last: formatDate(d.last_sold) })} />
+        {k.open_days ? (
+          <InsightRow icon="calendar" tone="success" index={2}>
+            {t('pd.soldOn', { a: k.days_sold ?? 0, b: k.open_days })}
+          </InsightRow>
+        ) : null}
+        <InsightRow icon="clock" tone="muted" index={3}>
+          {t('pd.firstLast', { first: formatDate(d.first_sold), last: formatDate(d.last_sold) })}
+        </InsightRow>
       </Card>
 
       <Card title={t('pd.perDay')}>
@@ -113,35 +119,46 @@ function Body({ d, days, onDays }: { d: ProductDetail; days: number; onDays: (v:
   );
 }
 
-function Kpi({ label, value, growth }: { label: string; value: string; growth?: number | null }) {
+/** Verdict first (selling more / less / steady), then units counting up and three figures as rows. */
+function HowItSold({ d }: { d: ProductDetail }) {
   useTheme();
-  const up = growth != null && growth > 0;
-  const down = growth != null && growth < 0;
-  const tone = up ? colors.success : down ? colors.danger : colors.muted;
+  const { t } = useI18n();
+  const k = d.kpis;
+  const g = d.growth_pct;
+  const change = g?.quantity;
+  const [icon, tone, title]: [React.ComponentProps<typeof Feather>['name'], Tone, string] =
+    change == null ? ['bar-chart-2', 'primary', t('pd.moodNone')]
+      : change >= 2 ? ['trending-up', 'success', t('pd.moodUp')]
+        : change <= -2 ? ['trending-down', 'warning', t('pd.moodDown')]
+          : ['activity', 'primary', t('pd.moodFlat')];
+  const toneColor = tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.primary;
+  const shown = useCountUp(k.quantity, 900);
+  const days = d.period.days;
   return (
-    <Card style={{ flexGrow: 1, flexBasis: '45%', minWidth: 150, gap: space.xs }}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      {growth != null ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Feather name={up ? 'arrow-up-right' : down ? 'arrow-down-right' : 'minus'} size={14} color={tone} />
-          <Text style={{ fontSize: 13, color: tone, fontWeight: '500' }}>{formatPct(growth)}</Text>
+    <Card key={days}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <IconBubble icon={icon} tone={tone} size={48} pop />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontSize: 18, fontWeight: '700', color: toneColor }}>{title}</Text>
+          <Text style={styles.muted}>{change == null ? t('mood.subNone', { days }) : t('mood.sub', { days })}</Text>
         </View>
-      ) : (
-        <Text style={{ fontSize: 13 }}> </Text>
-      )}
+        {k.revenue_rank ? <Medal rank={k.revenue_rank} size={34} /> : null}
+      </View>
+      <FadeIn delay={150} style={{ gap: 2 }}>
+        <Text style={styles.muted}>{t('pd.units')}</Text>
+        <Text style={{ fontSize: 30, fontWeight: '800', color: colors.text, letterSpacing: -0.5 }}>{formatNumber(shown ?? k.quantity)}</Text>
+        {change != null ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Feather name={change > 0 ? 'arrow-up-right' : change < 0 ? 'arrow-down-right' : 'minus'} size={14} color={toneColor} />
+            <Text style={{ fontSize: 13, color: toneColor, fontWeight: '600' }}>{t('mood.change', { pct: formatPct(change), days })}</Text>
+          </View>
+        ) : null}
+      </FadeIn>
+      <FadeIn delay={300}>
+        <StatRow icon="dollar-sign" label={t('pd.sales')} value={formatRM(k.revenue)} change={g?.revenue} />
+        <StatRow icon="sun" label={t('pd.avgPerDay')} value={formatNumber(k.avg_daily_quantity, 1)} change={g?.avg_daily_quantity} />
+        <StatRow icon="tag" label={t('pd.avgPrice')} value={formatRM(k.avg_price, 2)} last />
+      </FadeIn>
     </Card>
-  );
-}
-
-function Fact({ icon, text }: { icon: React.ComponentProps<typeof Feather>['name']; text: string }) {
-  useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-      <Feather name={icon} size={16} color={colors.primary} />
-      <Text style={[styles.body, { flex: 1 }]}>{text}</Text>
-    </View>
   );
 }

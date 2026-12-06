@@ -4,12 +4,13 @@ import { Text, View } from 'react-native';
 
 import { useProductForecastQuery, useRetrainMutation } from '@/api/api';
 import type { ProductForecastDetail, ProductForecastItem } from '@/api/types';
-import { Banner, Button, Card, Loading, Segmented, styles } from '@/components/ui';
+import { IconBubble, WeekStrip } from '@/components/friendly';
+import { Banner, Button, Card, LinkRow, Loading, Segmented, styles } from '@/components/ui';
 import { TrainingStatus } from '@/components/TrainingStatus';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber, formatPct, weekdayLong } from '@/lib/format';
-import { FadeIn } from '@/lib/motion';
+import { FadeIn, useCountUp } from '@/lib/motion';
 import { holidayName } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
@@ -54,7 +55,7 @@ export function ProductForecastCard({ id }: { id: string }) {
           ) : null}
         </View>
       ) : q.data ? (
-        <Body d={q.data} />
+        <Body key={horizon} d={q.data} />
       ) : null}
     </Card>
   );
@@ -74,23 +75,48 @@ function Body({ d }: { d: ProductForecastDetail }) {
   const max = Math.max(1, ...d.forecast.map((p) => p.upper ?? p.yhat));
   return (
     <FadeIn style={{ gap: space.md }}>
-      <View style={{ gap: 2 }}>
-        <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }}>
-          {t('pf.expect', { n: formatUnits(d.total) })}
-        </Text>
-        <Change item={d} horizon={d.horizon} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <IconBubble icon="shopping-bag" size={44} pop />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Expect total={d.total} />
+          <Change item={d} horizon={d.horizon} />
+        </View>
       </View>
 
-      <View style={{ gap: space.sm }}>
-        <Text style={styles.label}>{t('pf.daily')}</Text>
+      <WeekStrip points={d.forecast} valueLabel={formatUnits} spoken={(v) => t('home.sold', { n: formatUnits(v) })} />
+
+      <DayByDay>
         {d.forecast.map((p) => (
           <DayRow key={p.date} date={p.date} yhat={p.yhat} lower={p.lower} upper={p.upper} holiday={p.holiday} max={max} />
         ))}
-      </View>
-
-      {d.status !== 'share' ? <Text style={[styles.muted, { fontSize: 12 }]}>{t('pf.rangeNote')}</Text> : null}
+        {d.status !== 'share' ? <Text style={[styles.muted, { fontSize: 12 }]}>{t('pf.rangeNote')}</Text> : null}
+      </DayByDay>
       <Method item={d} />
     </FadeIn>
+  );
+}
+
+function Expect({ total }: { total: number | null }) {
+  useTheme();
+  const { t } = useI18n();
+  const shown = useCountUp(total, 900);
+  return (
+    <Text style={{ fontSize: 22, fontWeight: '800', color: colors.text }}>
+      {t('pf.expect', { n: formatUnits(shown == null ? total : Math.round(shown * 10) / 10) })}
+    </Text>
+  );
+}
+
+/** The detailed list with ranges, folded away until asked for. */
+function DayByDay({ children }: { children: React.ReactNode }) {
+  useTheme();
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: space.sm }}>
+      <LinkRow label={`${t(open ? 'pf.hideDays' : 'pf.showDays')} ${open ? '▴' : '▾'}`} onPress={() => setOpen((o) => !o)} />
+      {open ? <FadeIn style={{ gap: space.sm }}>{children}</FadeIn> : null}
+    </View>
   );
 }
 

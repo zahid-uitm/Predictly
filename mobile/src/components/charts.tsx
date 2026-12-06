@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Text, View, type LayoutChangeEvent } from 'react-native';
 import { BarChart, LineChart } from 'react-native-gifted-charts';
 
-import { GrowBar } from '@/components/friendly';
+import { GrowBar, Medal } from '@/components/friendly';
 import { styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
@@ -216,8 +216,6 @@ export function WeekdayChart({
   );
 }
 
-const MEDALS = ['#D4A017', '#A2ABB0', '#B8733E'];
-
 /** Direct-labelled horizontal share bars (used instead of a pie); bars grow in one after another. */
 export function ShareBars({
   rows,
@@ -234,20 +232,7 @@ export function ShareBars({
       {rows.map((r, i) => (
         <PressableScale key={r.key} style={{ gap: 6 }} onPress={r.onPress}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
-            {ranked ? (
-              <View
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 13,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: i < 3 ? MEDALS[i] : colors.track,
-                }}
-              >
-                <Text style={{ fontSize: 13, fontWeight: '800', color: i < 3 ? '#FFFFFF' : colors.muted }}>{i + 1}</Text>
-              </View>
-            ) : null}
+            {ranked ? <Medal rank={i + 1} /> : null}
             <View style={{ flex: 1 }}>
               <Text style={[styles.body, { fontWeight: '500' }]} numberOfLines={1}>
                 {r.label}

@@ -595,6 +595,10 @@ export const en = {
   'pd.moodNone': 'How it sold',
   'pf.showDays': 'Show day by day',
   'pf.hideDays': 'Hide day by day',
+  'home.sectionAhead': 'Coming up',
+  'home.sectionAheadSub': 'What to expect, so you can plan stock and staff.',
+  'home.sectionBack': 'How you did',
+  'home.sectionBackSub': 'Your past sales, compared with the period before.',
 } as const;
 
 export type TKey = keyof typeof en;

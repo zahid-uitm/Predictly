@@ -597,4 +597,8 @@ export const ms: Record<TKey, string> = {
   'pd.moodNone': 'Prestasi jualan',
   'pf.showDays': 'Tunjuk hari demi hari',
   'pf.hideDays': 'Sembunyi hari demi hari',
+  'home.sectionAhead': 'Akan datang',
+  'home.sectionAheadSub': 'Apa yang dijangka, supaya anda boleh merancang stok dan pekerja.',
+  'home.sectionBack': 'Prestasi lepas',
+  'home.sectionBackSub': 'Jualan lepas anda, berbanding tempoh sebelumnya.',
 };

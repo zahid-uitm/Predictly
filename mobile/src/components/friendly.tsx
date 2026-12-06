@@ -403,3 +403,19 @@ export function ChipChoice<T extends string>({
     </View>
   );
 }
+
+/** A heading that splits a long screen into parts ("Coming up", "How you did"), with an icon and one line. */
+export function SectionHeader({ icon, title, subtitle, tone = 'primary' }: { icon: IconName; title: string; subtitle?: string; tone?: Tone }) {
+  useTheme();
+  return (
+    <FadeIn style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm }}>
+      <IconBubble icon={icon} tone={tone} size={38} />
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text style={{ fontSize: 20, fontWeight: '800', color: colors.text }} accessibilityRole="header">
+          {title}
+        </Text>
+        {subtitle ? <Text style={styles.muted}>{subtitle}</Text> : null}
+      </View>
+    </FadeIn>
+  );
+}

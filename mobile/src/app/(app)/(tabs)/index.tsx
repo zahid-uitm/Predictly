@@ -16,7 +16,7 @@ import type { Kpis, Overview, Products, SalesTrend } from '@/api/types';
 import { DailyLineChart, ShareBars, WeekdayChart } from '@/components/charts';
 import { DriftNotice } from '@/components/DriftNotice';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { DayChip, Greeting, IconBubble, InsightRow, StatRow, WeekStrip, type Tone } from '@/components/friendly';
+import { DayChip, Greeting, IconBubble, InsightRow, SectionHeader, StatRow, WeekStrip, type Tone } from '@/components/friendly';
 import { Banner, Button, Card, LinkRow, Loading, Screen, Segmented, styles } from '@/components/ui';
 import { colors, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
@@ -70,8 +70,10 @@ export default function HomeScreen() {
         <>
           {isSynthetic ? <Banner tone="warning">{t('common.synthetic')}</Banner> : null}
 
+          <SectionHeader icon="compass" title={t('home.sectionAhead')} subtitle={t('home.sectionAheadSub')} />
           <NextWeek />
 
+          <SectionHeader icon="clock" tone="muted" title={t('home.sectionBack')} subtitle={t('home.sectionBackSub')} />
           <Segmented
             options={[
               { label: t('common.days7'), value: 7 },

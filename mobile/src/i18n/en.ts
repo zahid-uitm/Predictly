@@ -557,6 +557,26 @@ export const en = {
   'train.explain': 'Predictly is testing several forecasting methods on your past sales and keeping the most accurate one.',
   'train.elapsed': '{time} so far',
   'train.justDone': 'Your forecast is ready!',
+  // ---------------------------------------------------------------- friendly views
+  'greet.morning': 'Good morning',
+  'greet.afternoon': 'Good afternoon',
+  'greet.evening': 'Good afternoon',
+  'greet.night': 'Good evening',
+  'mood.up': 'Busier than before',
+  'mood.down': 'Quieter than before',
+  'mood.flat': 'Steady, like before',
+  'mood.none': 'Your sales',
+  'mood.sub': 'Last {days} days, compared with the {days} days before.',
+  'mood.subNone': 'Last {days} days.',
+  'mood.total': 'Total sales',
+  'mood.change': '{pct} vs the {days} days before',
+  'week.perDay': 'About {avg} a day',
+  'week.tap': 'Tap a day to see why it looks that way.',
+  'week.a11y': '{day}: about {value}',
+  'fc.expectTotal': 'Expected sales in the next {n} days',
+  'fc.tipBusyTitle': 'Get ready',
+  'fc.tipQuietTitle': 'Quieter day',
+  'fc.tipHolidayTitle': 'Holiday',
 } as const;
 
 export type TKey = keyof typeof en;

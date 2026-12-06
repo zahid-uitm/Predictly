@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Text, View, type LayoutChangeEvent } from 'react-native';
 import { BarChart, LineChart } from 'react-native-gifted-charts';
 
+import { GrowBar } from '@/components/friendly';
 import { styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { formatDate, formatRM } from '@/lib/format';
+import { PressableScale } from '@/lib/motion';
 import { weekdayShort } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
@@ -128,6 +130,8 @@ export function DailyLineChart({
           rulesColor={colors.border}
           rulesType="solid"
           disableScroll
+          isAnimated
+          animationDuration={900}
           pointerConfig={{
             showPointerStrip: true,
             pointerStripColor: colors.muted,
@@ -167,7 +171,13 @@ export function WeekdayChart({
   const slot = plotWidth / Math.max(profile.length, 1);
   const barWidth = Math.min(32, slot * 0.6);
   const spacing = slot - barWidth;
-  const data = profile.map((p) => ({ value: p.value, label: weekdayShort(p.day), frontColor: colors.primary }));
+  // The best weekday stands out in the accent colour.
+  const best = Math.max(...profile.map((p) => p.value), 0);
+  const data = profile.map((p) => ({
+    value: p.value,
+    label: weekdayShort(p.day),
+    frontColor: p.value === best ? colors.accent : colors.primary,
+  }));
   const axis = niceAxis(Math.max(...profile.map((p) => p.value), 0));
 
   return (
@@ -193,6 +203,8 @@ export function WeekdayChart({
           rulesColor={colors.border}
           rulesType="solid"
           disableScroll
+          isAnimated
+          animationDuration={700}
           renderTooltip={(item: { value: number; label: string }) => (
             <View style={{ marginBottom: 4, marginLeft: -barWidth }}>
               <Tooltip title={`${t('day.average')} · ${item.label}`} value={formatValue(item.value)} />
@@ -204,25 +216,38 @@ export function WeekdayChart({
   );
 }
 
-/** Direct-labelled horizontal share bars (used instead of a pie). */
+const MEDALS = ['#D4A017', '#A2ABB0', '#B8733E'];
+
+/** Direct-labelled horizontal share bars (used instead of a pie); bars grow in one after another. */
 export function ShareBars({
   rows,
+  ranked = false,
 }: {
   rows: { key: string; label: string; sublabel?: ReactNode; value: string; share: number; onPress?: () => void }[];
+  /** Show 1, 2, 3… in a circle, gold / silver / bronze for the top three. */
+  ranked?: boolean;
 }) {
   useTheme();
   const max = Math.max(...rows.map((r) => r.share), 1);
   return (
     <View style={{ gap: space.md }}>
-      {rows.map((r) => (
-        <Pressable
-          key={r.key}
-          style={({ pressed }) => ({ gap: 6, opacity: pressed && r.onPress ? 0.6 : 1 })}
-          onPress={r.onPress}
-          disabled={!r.onPress}
-          accessibilityRole={r.onPress ? 'button' : undefined}
-        >
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm }}>
+      {rows.map((r, i) => (
+        <PressableScale key={r.key} style={{ gap: 6 }} onPress={r.onPress}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
+            {ranked ? (
+              <View
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 13,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: i < 3 ? MEDALS[i] : colors.track,
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '800', color: i < 3 ? '#FFFFFF' : colors.muted }}>{i + 1}</Text>
+              </View>
+            ) : null}
             <View style={{ flex: 1 }}>
               <Text style={[styles.body, { fontWeight: '500' }]} numberOfLines={1}>
                 {r.label}
@@ -234,17 +259,8 @@ export function ShareBars({
               <Text style={[styles.muted, { fontSize: 12 }]}>{r.share.toFixed(1)}%</Text>
             </View>
           </View>
-          <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.track }}>
-            <View
-              style={{
-                height: 6,
-                borderRadius: 3,
-                width: `${Math.max((r.share / max) * 100, 1)}%`,
-                backgroundColor: colors.primary,
-              }}
-            />
-          </View>
-        </Pressable>
+          <GrowBar pct={(r.share / max) * 100} delay={i * 90} color={ranked && i === 0 ? colors.accent : colors.primary} />
+        </PressableScale>
       ))}
     </View>
   );

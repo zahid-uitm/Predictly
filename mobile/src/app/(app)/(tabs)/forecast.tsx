@@ -1,18 +1,20 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, RefreshControl, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 
 import { useEvaluationQuery, useForecastQuery } from '@/api/api';
 import type { Forecast, ForecastPoint } from '@/api/types';
 import { DriftNotice } from '@/components/DriftNotice';
 import { ForecastChart } from '@/components/ForecastChart';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { Banner, Bullet, Button, Card, Figure, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
+import { DayChip, GrowBar, IconBubble, TipRow, WeekStrip } from '@/components/friendly';
+import { Banner, Button, Card, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { summarise } from '@/lib/forecastSummary';
 import { errorMessage, formatDate, formatDayDate, formatRM, pct0 } from '@/lib/format';
+import { PressableScale, useCountUp } from '@/lib/motion';
 import { modelName } from '@/lib/models';
 import { holidayName } from '@/lib/serverText';
 import { useTheme } from '@/theme';
@@ -95,13 +97,23 @@ function ForecastBody({
       {f.model.synthetic_data ? <Banner tone="warning">{t('common.synthetic')}</Banner> : null}
 
       {s ? (
-        <Card style={{ borderColor: colors.primary, borderWidth: 1 }}>
-          <Text style={[styles.body, { fontSize: 17, lineHeight: 25 }]}>
-            {t('fc.summary', { n: f.horizon, total: formatRM(s.total), avg: formatRM(s.avg) })}
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-            <Figure label={t('fc.busiest')} value={formatDayDate(s.busiest.date)} small sub={formatRM(s.busiest.yhat)} />
-            <Figure label={t('fc.quietest')} value={formatDayDate(s.quietest.date)} small sub={formatRM(s.quietest.yhat)} />
+        <Card key={f.horizon} style={{ borderColor: colors.primary, borderWidth: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <IconBubble icon="trending-up" size={44} pop />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.muted}>{t('fc.expectTotal', { n: f.horizon })}</Text>
+              <BigRM value={s.total} />
+              <Text style={styles.muted}>{t('week.perDay', { avg: formatRM(s.avg) })}</Text>
+            </View>
+          </View>
+          <WeekStrip
+            points={f.forecast}
+            onDay={(date) => router.push({ pathname: '/day/[date]', params: { date, horizon: String(f.horizon) } })}
+          />
+          <Text style={[styles.muted, { fontSize: 12, textAlign: 'center' }]}>{t('week.tap')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            <DayChip icon="star" tone="accent" label={t('fc.busiest')} day={formatDayDate(s.busiest.date)} value={formatRM(s.busiest.yhat)} />
+            <DayChip icon="moon" tone="muted" label={t('fc.quietest')} day={formatDayDate(s.quietest.date)} value={formatRM(s.quietest.yhat)} />
           </View>
         </Card>
       ) : null}
@@ -109,20 +121,30 @@ function ForecastBody({
       {s ? (
         <Card title={t('fc.planTitle')}>
           {s.busiestPct >= 5 ? (
-            <Bullet icon="arrow-up-right">{t('fc.tipBusy', { day: formatDayDate(s.busiest.date), pct: pct0(s.busiestPct) })}</Bullet>
+            <TipRow icon="zap" tone="accent" title={t('fc.tipBusyTitle')} index={0}>
+              {t('fc.tipBusy', { day: formatDayDate(s.busiest.date), pct: pct0(s.busiestPct) })}
+            </TipRow>
           ) : null}
           {s.quietestPct >= 5 ? (
-            <Bullet icon="arrow-down-right">
+            <TipRow icon="coffee" tone="primary" title={t('fc.tipQuietTitle')} index={1}>
               {t('fc.tipQuiet', { day: formatDayDate(s.quietest.date), pct: pct0(s.quietestPct) })}
-            </Bullet>
+            </TipRow>
           ) : null}
-          {s.holidays.map((p) => (
-            <Bullet key={p.date} icon="calendar">
+          {s.holidays.map((p, i) => (
+            <TipRow key={p.date} icon="calendar" tone="warning" title={t('fc.tipHolidayTitle')} index={2 + i}>
               {t('fc.tipHoliday', { date: formatDayDate(p.date), holiday: holidayName(p.holiday) })}
-            </Bullet>
+            </TipRow>
           ))}
-          {provisional ? <Bullet icon="info">{t('fc.tipProvisional')}</Bullet> : null}
-          {f.horizon > 14 ? <Bullet icon="info">{t('fc.tipLater')}</Bullet> : null}
+          {provisional ? (
+            <TipRow icon="info" tone="muted" index={3}>
+              {t('fc.tipProvisional')}
+            </TipRow>
+          ) : null}
+          {f.horizon > 14 ? (
+            <TipRow icon="info" tone="muted" index={4}>
+              {t('fc.tipLater')}
+            </TipRow>
+          ) : null}
         </Card>
       ) : null}
 
@@ -143,7 +165,14 @@ function ForecastBody({
         <Text style={[styles.muted, { marginTop: -space.xs }]}>{t('fc.tapDay')}</Text>
         <View>
           {f.forecast.map((p, i) => (
-            <DayRow key={p.date} p={p} horizon={f.horizon} last={i === f.forecast.length - 1} />
+            <DayRow
+              key={`${f.horizon}-${p.date}`}
+              p={p}
+              horizon={f.horizon}
+              last={i === f.forecast.length - 1}
+              max={s ? s.busiest.yhat : p.yhat}
+              index={i}
+            />
           ))}
         </View>
       </Card>
@@ -160,22 +189,26 @@ function ForecastBody({
   );
 }
 
-function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last: boolean }) {
+/** The headline total, counting up. */
+function BigRM({ value }: { value: number }) {
+  useTheme();
+  const shown = useCountUp(value, 900);
+  return (
+    <Text style={{ fontSize: 30, fontWeight: '800', color: colors.text, letterSpacing: -0.5 }} numberOfLines={1} adjustsFontSizeToFit>
+      {formatRM(shown ?? value)}
+    </Text>
+  );
+}
+
+function DayRow({ p, horizon, last, max, index }: { p: ForecastPoint; horizon: number; last: boolean; max: number; index: number }) {
   useTheme();
   const { t } = useI18n();
   const lo = p.lower_50 ?? p.lower;
   const hi = p.upper_50 ?? p.upper;
   return (
-    <Pressable
-      accessibilityRole="button"
+    <PressableScale
       onPress={() => router.push({ pathname: '/day/[date]', params: { date: p.date, horizon: String(horizon) } })}
-      style={({ pressed }) => ({
-        paddingVertical: space.md,
-        borderBottomWidth: last ? 0 : 1,
-        borderBottomColor: colors.border,
-        gap: 4,
-        opacity: pressed ? 0.6 : 1,
-      })}
+      style={{ paddingVertical: space.md, borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.border, gap: 6 }}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: space.sm }}>
         <Text style={[styles.body, { fontWeight: '500' }]}>{formatDayDate(p.date)}</Text>
@@ -191,7 +224,8 @@ function DayRow({ p, horizon, last }: { p: ForecastPoint; horizon: number; last:
         </View>
         <Text style={[styles.muted, { fontSize: 13 }]}>{t('fc.likely', { lo: formatRM(lo), hi: formatRM(hi) })}</Text>
       </View>
-    </Pressable>
+      <GrowBar pct={max > 0 ? (p.yhat / max) * 100 : 0} delay={Math.min(index, 14) * 40} height={5} color={p.yhat >= max ? colors.accent : colors.primary} />
+    </PressableScale>
   );
 }
 

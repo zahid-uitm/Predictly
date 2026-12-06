@@ -16,11 +16,12 @@ import type { Kpis, Overview, Products, SalesTrend } from '@/api/types';
 import { DailyLineChart, ShareBars, WeekdayChart } from '@/components/charts';
 import { DriftNotice } from '@/components/DriftNotice';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { Banner, Bullet, Button, Card, Figure, LinkRow, Loading, Screen, Segmented, Title, styles } from '@/components/ui';
-import { colors, radius, space } from '@/constants/theme';
+import { DayChip, Greeting, IconBubble, InsightRow, StatRow, WeekStrip, type Tone } from '@/components/friendly';
+import { Banner, Button, Card, LinkRow, Loading, Screen, Segmented, styles } from '@/components/ui';
+import { colors, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { summarise } from '@/lib/forecastSummary';
-import { useCountUp } from '@/lib/motion';
+import { FadeIn, useCountUp } from '@/lib/motion';
 import { errorMessage, formatDate, formatDayDate, formatNumber, formatPct, formatRM, pct0 } from '@/lib/format';
 import { weekdayShort } from '@/lib/serverText';
 import { useTheme } from '@/theme';
@@ -51,9 +52,10 @@ export default function HomeScreen() {
 
   return (
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
-      <Title subtitle={o ? t('home.dataRange', { start: formatDate(o.data_range.start), end: formatDate(o.data_range.end) }) : undefined}>
-        {me.data?.business.name ?? t('home.title')}
-      </Title>
+      <Greeting
+        name={me.data?.business.name ?? t('home.title')}
+        subtitle={o ? t('home.dataRange', { start: formatDate(o.data_range.start), end: formatDate(o.data_range.end) }) : undefined}
+      />
 
       {noData ? (
         <Welcome />
@@ -84,7 +86,7 @@ export default function HomeScreen() {
             {o.previous_kpis ? ` ${t('common.compare', { days: o.period.days })}` : ''}
           </Text>
 
-          <KpiGrid o={o} />
+          <MoodCard o={o} />
 
           <Highlights o={o} trend={trend.data} products={products.data} />
 
@@ -107,9 +109,10 @@ export default function HomeScreen() {
           {products.data && products.data.items.length > 0 ? (
             <Card title={t('home.topProducts')}>
               <ShareBars
+                ranked
                 rows={products.data.items.map((p) => ({
                   key: p.product_id,
-                  label: `${p.rank}. ${p.product_name ?? p.product_id}`,
+                  label: p.product_name ?? p.product_id,
                   sublabel: (
                     <>
                       {t('home.sold', { n: formatNumber(p.quantity) })}
@@ -206,15 +209,23 @@ function NextWeek() {
     <DriftNotice drift={forecast.data?.drift} />
     <Card style={{ borderColor: colors.primary, borderWidth: 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <Feather name="trending-up" size={18} color={colors.primary} />
+        <IconBubble icon="calendar" size={30} />
         <Text style={styles.cardTitle}>{t('home.weekTitle')}</Text>
       </View>
-      {s ? (
+      {s && forecast.data ? (
         <>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-            <CountUpFigure label={t('home.weekTotal')} value={s.total} />
-            <Figure label={t('home.weekBusiest')} value={formatDayDate(s.busiest.date)} small sub={formatRM(s.busiest.yhat)} />
-            <Figure label={t('home.weekQuietest')} value={formatDayDate(s.quietest.date)} small sub={formatRM(s.quietest.yhat)} />
+          <View style={{ gap: 2 }}>
+            <Text style={styles.muted}>{t('home.weekTotal')}</Text>
+            <CountUp value={s.total} size={30} />
+            <Text style={styles.muted}>{t('week.perDay', { avg: formatRM(s.avg) })}</Text>
+          </View>
+          <WeekStrip
+            points={forecast.data.forecast}
+            onDay={(date) => router.push({ pathname: '/day/[date]', params: { date, horizon: '7' } })}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            <DayChip icon="star" tone="accent" label={t('home.weekBusiest')} day={formatDayDate(s.busiest.date)} value={formatRM(s.busiest.yhat)} />
+            <DayChip icon="moon" tone="muted" label={t('home.weekQuietest')} day={formatDayDate(s.quietest.date)} value={formatRM(s.quietest.yhat)} />
           </View>
           <LinkRow label={t('home.weekSee')} onPress={() => router.navigate('/forecast')} />
         </>
@@ -231,39 +242,42 @@ function NextWeek() {
   );
 }
 
-function CountUpFigure({ label, value }: { label: string; value: number }) {
-  const shown = useCountUp(value);
-  return <Figure label={label} value={formatRM(shown)} />;
+/** A big RM figure that counts up to its value. */
+function CountUp({ value, size = 28 }: { value: number | null | undefined; size?: number }) {
+  useTheme();
+  const shown = useCountUp(value, 900);
+  return (
+    <Text style={{ fontSize: size, fontWeight: '800', color: colors.text, letterSpacing: -0.5 }} numberOfLines={1} adjustsFontSizeToFit>
+      {shown == null ? '–' : formatRM(shown)}
+    </Text>
+  );
 }
 
 /** Three or four plain sentences an owner can act on. */
 function Highlights({ o, trend, products }: { o: Overview; trend?: SalesTrend; products?: Products }) {
   useTheme();
   const { t } = useI18n();
-  const lines: string[] = [];
-  const g = o.growth_pct?.avg_daily_revenue;
-  if (g != null) {
-    if (g >= 2) lines.push(t('home.hlUp', { pct: pct0(g), days: o.period.days }));
-    else if (g <= -2) lines.push(t('home.hlDown', { pct: pct0(g), days: o.period.days }));
-    else lines.push(t('home.hlFlat', { days: o.period.days }));
-  }
+  const lines: { icon: React.ComponentProps<typeof Feather>['name']; tone: Tone; text: string }[] = [];
   const prof = trend?.weekday_profile ?? [];
   if (prof.length >= 7) {
     const best = prof.reduce((a, b) => (b.avg_net_sales > a.avg_net_sales ? b : a));
-    lines.push(t('home.hlBestWeekday', { day: weekdayLong(best.day, t), value: formatRM(best.avg_net_sales) }));
+    lines.push({ icon: 'calendar', tone: 'primary', text: t('home.hlBestWeekday', { day: weekdayLong(best.day, t), value: formatRM(best.avg_net_sales) }) });
   }
   const top = products?.items[0];
-  if (top) lines.push(t('home.hlTopProduct', { name: top.product_name ?? top.product_id, share: pct0(top.share_pct) }));
-  if (trend?.peak_day) lines.push(t('home.hlBestDay', { date: formatDayDate(trend.peak_day.date), value: formatRM(trend.peak_day.net_sales) }));
+  if (top) lines.push({ icon: 'award', tone: 'accent', text: t('home.hlTopProduct', { name: top.product_name ?? top.product_id, share: pct0(top.share_pct) }) });
+  if (trend?.peak_day) {
+    lines.push({ icon: 'star', tone: 'success', text: t('home.hlBestDay', { date: formatDayDate(trend.peak_day.date), value: formatRM(trend.peak_day.net_sales) }) });
+  }
   if (lines.length === 0) return null;
 
   return (
-    <View style={{ backgroundColor: colors.primarySoft, borderRadius: radius.lg, padding: space.lg, gap: space.sm }}>
-      <Text style={styles.cardTitle}>{t('home.glance')}</Text>
-      {lines.map((l) => (
-        <Bullet key={l}>{l}</Bullet>
+    <Card title={t('home.glance')}>
+      {lines.map((l, i) => (
+        <InsightRow key={l.text} icon={l.icon} tone={l.tone} index={i}>
+          {l.text}
+        </InsightRow>
       ))}
-    </View>
+    </Card>
   );
 }
 
@@ -274,51 +288,51 @@ function weekdayLong(short: string, t: ReturnType<typeof useI18n>['t']): string 
   return i == null ? weekdayShort(short) : t(`wdl.${i}` as 'wdl.0');
 }
 
-type KpiDef = { label: string; num: number | null | undefined; fmt: (v: number) => string; growth: number | null | undefined };
-
-function KpiGrid({ o }: { o: Overview }) {
+/**
+ * How the period went, in words first: a verdict with an icon (busier / quieter / steady), the total counting
+ * up, then three small figures. Down is shown in amber, not red: a slow month is information, not an error.
+ */
+function MoodCard({ o }: { o: Overview }) {
+  useTheme();
   const { t } = useI18n();
   const k: Kpis = o.kpis;
   const g = o.growth_pct;
-  const items: KpiDef[] = [
-    { label: t('kpi.sales'), num: k.revenue, fmt: (v) => formatRM(v), growth: g?.revenue },
-    { label: t('kpi.avgDay'), num: k.avg_daily_revenue, fmt: (v) => formatRM(v), growth: g?.avg_daily_revenue },
-    { label: t('kpi.items'), num: k.quantity, fmt: (v) => formatNumber(v), growth: g?.quantity },
-    k.transactions != null
-      ? { label: t('kpi.avgBill'), num: k.avg_order_value, fmt: (v) => formatRM(v, 2), growth: g?.avg_order_value }
-      : { label: t('kpi.daysOpen'), num: k.open_days, fmt: (v) => formatNumber(v), growth: null },
-  ];
+  const change = g?.revenue;
+  const [icon, tone, title]: [React.ComponentProps<typeof Feather>['name'], Tone, string] =
+    change == null ? ['bar-chart-2', 'primary', t('mood.none')]
+      : change >= 2 ? ['trending-up', 'success', t('mood.up')]
+        : change <= -2 ? ['trending-down', 'warning', t('mood.down')]
+          : ['activity', 'primary', t('mood.flat')];
+  const toneColor = tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.primary;
+  const days = o.period.days;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-      {items.map((it) => (
-        <KpiCard key={it.label} {...it} />
-      ))}
-    </View>
-  );
-}
-
-function KpiCard({ label, num, fmt, growth }: KpiDef) {
-  const shown = useCountUp(num);
-  const value = shown == null ? '–' : fmt(shown);
-  useTheme();
-  const up = growth != null && growth > 0;
-  const down = growth != null && growth < 0;
-  // Direction is carried by the arrow and the sign, not by colour alone.
-  const tone = up ? colors.success : down ? colors.danger : colors.muted;
-  return (
-    <Card style={{ flexGrow: 1, flexBasis: '45%', minWidth: 150, gap: space.xs }}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      {growth != null ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Feather name={up ? 'arrow-up-right' : down ? 'arrow-down-right' : 'minus'} size={14} color={tone} />
-          <Text style={{ fontSize: 13, color: tone, fontWeight: '500' }}>{formatPct(growth)}</Text>
+    <Card>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <IconBubble key={title} icon={icon} tone={tone} size={48} pop />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontSize: 18, fontWeight: '700', color: toneColor }}>{title}</Text>
+          <Text style={styles.muted}>{change == null ? t('mood.subNone', { days }) : t('mood.sub', { days })}</Text>
         </View>
-      ) : (
-        <Text style={{ fontSize: 13, color: colors.muted }}> </Text>
-      )}
+      </View>
+      <FadeIn delay={150} style={{ gap: 2 }}>
+        <Text style={styles.muted}>{t('mood.total')}</Text>
+        <CountUp value={k.revenue} />
+        {change != null ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Feather name={change > 0 ? 'arrow-up-right' : change < 0 ? 'arrow-down-right' : 'minus'} size={14} color={toneColor} />
+            <Text style={{ fontSize: 13, color: toneColor, fontWeight: '600' }}>{t('mood.change', { pct: formatPct(change), days })}</Text>
+          </View>
+        ) : null}
+      </FadeIn>
+      <FadeIn delay={300}>
+        <StatRow icon="sun" label={t('kpi.avgDay')} value={formatRM(k.avg_daily_revenue)} change={g?.avg_daily_revenue} />
+        <StatRow icon="shopping-bag" label={t('kpi.items')} value={formatNumber(k.quantity)} change={g?.quantity} />
+        {k.transactions != null ? (
+          <StatRow icon="file-text" label={t('kpi.avgBill')} value={formatRM(k.avg_order_value, 2)} change={g?.avg_order_value} last />
+        ) : (
+          <StatRow icon="home" label={t('kpi.daysOpen')} value={formatNumber(k.open_days)} last />
+        )}
+      </FadeIn>
     </Card>
   );
 }

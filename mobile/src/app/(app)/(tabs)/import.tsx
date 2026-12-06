@@ -1,19 +1,24 @@
+import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
 import { useDatasetsQuery, useImportDatasetMutation, useLoadDemoMutation } from '@/api/api';
 import type { ImportResponse, PickedFile } from '@/api/types';
+import { ChipChoice, IconBubble, SectionHeader, TipRow } from '@/components/friendly';
 import { TrainingStatus } from '@/components/TrainingStatus';
-import { Banner, Button, Card, Screen, Segmented, Title, styles } from '@/components/ui';
+import { Banner, Button, Card, Screen, Title, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber } from '@/lib/format';
+import { FadeIn, PressableScale } from '@/lib/motion';
 import { pickCsv } from '@/lib/pickCsv';
 import { issueMessage } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
 const MAX_ISSUES_SHOWN = 20;
+
+type IconName = React.ComponentProps<typeof Feather>['name'];
 
 /** A 422 from /datasets/import still carries the full validation report. */
 function reportFromError(err: unknown): ImportResponse | null {
@@ -86,34 +91,36 @@ export default function ImportScreen() {
 
   const s = report?.summary;
   const canImport = Boolean(s && s.ok && s.valid_rows > 0);
+  const checking = importState.isLoading && !report;
+  // Where the owner is: 0 choose a file, 1 it is being checked or has problems, 2 ready to upload, 3 uploaded.
+  const step = done ? 3 : canImport ? 2 : file ? 1 : 0;
 
   return (
     <Screen>
       <Title subtitle={t('imp.subtitle')}>{t('imp.title')}</Title>
 
+      <Steps step={step} />
+
       {done ? (
         <Card>
-          <Banner tone="success">
-            {t('imp.done', {
-              n: formatNumber(done.dataset?.rows),
-              start: formatDate(done.dataset?.date_min),
-              end: formatDate(done.dataset?.date_max),
-            })}
-          </Banner>
+          <FadeIn style={{ alignItems: 'center', gap: space.sm }}>
+            <IconBubble icon="check" tone="success" size={64} pop />
+            <Text style={{ fontSize: 22, fontWeight: '800', color: colors.text }}>{t('imp.doneTitle')}</Text>
+            <Text style={[styles.body, { textAlign: 'center' }]}>
+              {t('imp.done', {
+                n: formatNumber(done.dataset?.rows),
+                start: formatDate(done.dataset?.date_min),
+                end: formatDate(done.dataset?.date_max),
+              })}
+            </Text>
+          </FadeIn>
           <TrainingStatus compact />
           <Button label={t('imp.goHome')} onPress={() => router.navigate('/')} />
         </Card>
       ) : null}
 
       <Card title={t('imp.uploadTitle')}>
-        <Button
-          label={file ? t('imp.chooseOther') : t('imp.choose')}
-          variant={file ? 'secondary' : 'primary'}
-          onPress={pickFile}
-          disabled={busy}
-          loading={importState.isLoading && !report}
-        />
-        {file ? <Text style={styles.muted}>{t('imp.selected', { name: file.name })}</Text> : null}
+        <DropZone file={file} checking={checking} disabled={busy} onPress={pickFile} />
         {error ? <Banner tone="error">{error}</Banner> : null}
 
         {s ? (
@@ -129,11 +136,11 @@ export default function ImportScreen() {
             )}
 
             {!s.fatal ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
-                <Stat label={t('imp.statRecords')} value={formatNumber(s.valid_rows)} />
-                <Stat label={t('imp.statProducts')} value={formatNumber(s.products)} />
-                <Stat label={t('imp.statFrom')} value={formatDate(s.date_min)} />
-                <Stat label={t('imp.statTo')} value={formatDate(s.date_max)} />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                <StatTile index={0} icon="list" label={t('imp.statRecords')} value={formatNumber(s.valid_rows)} />
+                <StatTile index={1} icon="package" label={t('imp.statProducts')} value={formatNumber(s.products)} />
+                <StatTile index={2} icon="log-in" label={t('imp.statFrom')} value={formatDate(s.date_min)} />
+                <StatTile index={3} icon="log-out" label={t('imp.statTo')} value={formatDate(s.date_max)} />
               </View>
             ) : null}
 
@@ -143,12 +150,13 @@ export default function ImportScreen() {
               <>
                 {current ? (
                   <View style={{ gap: space.sm }}>
-                    <Segmented
+                    <Text style={[styles.body, { fontWeight: '700' }]}>{t('imp.chooseMode')}</Text>
+                    <ChipChoice
                       value={mode}
                       onChange={setMode}
                       options={[
-                        { label: t('imp.replace'), value: 'replace' },
-                        { label: t('imp.add'), value: 'append' },
+                        { label: t('imp.replace'), value: 'replace', icon: 'refresh-cw' },
+                        { label: t('imp.add'), value: 'append', icon: 'plus-circle' },
                       ]}
                     />
                     <Text style={styles.muted}>{mode === 'replace' ? t('imp.replaceNote') : t('imp.addNote')}</Text>
@@ -168,22 +176,38 @@ export default function ImportScreen() {
 
       {current ? (
         <Card title={t('imp.current')}>
-          <Text style={styles.body}>
-            {current.filename} ·{' '}
-            {t('imp.records', { n: formatNumber(current.rows) })}
-          </Text>
-          <Text style={styles.muted}>
-            {formatDate(current.date_min)} – {formatDate(current.date_max)}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <IconBubble icon="database" size={40} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.body, { fontWeight: '700' }]} numberOfLines={1}>
+                {current.filename}
+              </Text>
+              <Text style={styles.muted}>{t('imp.records', { n: formatNumber(current.rows) })}</Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Feather name="calendar" size={15} color={colors.muted} />
+            <Text style={styles.muted}>
+              {formatDate(current.date_min)} – {formatDate(current.date_max)}
+            </Text>
+          </View>
           {current.is_synthetic ? <Banner tone="warning">{t('common.synthetic')}</Banner> : null}
           {!done ? <TrainingStatus /> : null}
         </Card>
       ) : null}
 
+      <SectionHeader icon="help-circle" tone="accent" title={t('imp.helpTitle')} subtitle={t('imp.helpSub')} />
+
       <Card title={t('imp.howTitle')}>
-        <Step n={1} text={t('imp.how1')} />
-        <Step n={2} text={t('imp.how2')} />
-        <Step n={3} text={t('imp.how3')} />
+        <TipRow index={0} icon="monitor" tone="primary" title={t('imp.how1Title')}>
+          {t('imp.how1')}
+        </TipRow>
+        <TipRow index={1} icon="download" tone="primary" title={t('imp.how2Title')}>
+          {t('imp.how2')}
+        </TipRow>
+        <TipRow index={2} icon="smartphone" tone="primary" title={t('imp.how3Title')}>
+          {t('imp.how3')}
+        </TipRow>
       </Card>
 
       <Card title={t('imp.needsTitle')}>
@@ -193,7 +217,11 @@ export default function ImportScreen() {
         <Example />
       </Card>
 
-      <Card title={t('imp.demoTitle')}>
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <IconBubble icon="coffee" tone="accent" size={40} />
+          <Text style={{ flex: 1, fontSize: 17, fontWeight: '800', color: colors.text }}>{t('imp.demoTitle')}</Text>
+        </View>
         <Text style={styles.muted}>{t('imp.demoBody')}</Text>
         <Button label={t('imp.demoCta')} variant="secondary" onPress={useDemo} loading={demoState.isLoading} disabled={busy} />
       </Card>
@@ -201,55 +229,148 @@ export default function ImportScreen() {
   );
 }
 
-function Step({ n, text }: { n: number; text: string }) {
+/** Choose → Check → Upload, with the steps already done ticked off. */
+function Steps({ step }: { step: number }) {
+  useTheme();
+  const { t } = useI18n();
+  const items: { icon: IconName; label: string }[] = [
+    { icon: 'file-plus', label: t('imp.stepChoose') },
+    { icon: 'search', label: t('imp.stepCheck') },
+    { icon: 'upload-cloud', label: t('imp.stepSave') },
+  ];
+  return (
+    <FadeIn style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+      {items.map((it, i) => {
+        const isDone = i < step;
+        const isNow = i === step;
+        const fg = isDone ? colors.onPrimary : isNow ? colors.primary : colors.muted;
+        const bg = isDone ? colors.success : isNow ? colors.primarySoft : colors.trackSoft;
+        return (
+          <View key={it.label} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' }}>
+              <View style={{ flex: 1, height: 3, borderRadius: 2, backgroundColor: i === 0 ? 'transparent' : i <= step ? colors.success : colors.border }} />
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: bg,
+                  borderWidth: isNow ? 2 : 0,
+                  borderColor: colors.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Feather name={isDone ? 'check' : it.icon} size={18} color={fg} />
+              </View>
+              <View
+                style={{
+                  flex: 1,
+                  height: 3,
+                  borderRadius: 2,
+                  backgroundColor: i === items.length - 1 ? 'transparent' : i < step ? colors.success : colors.border,
+                }}
+              />
+            </View>
+            <Text style={{ fontSize: 13, fontWeight: isNow ? '700' : '500', color: isNow ? colors.text : colors.muted }}>{it.label}</Text>
+          </View>
+        );
+      })}
+    </FadeIn>
+  );
+}
+
+/** A big, friendly tap target for picking the file; shows the chosen file and a spinner while it is checked. */
+function DropZone({ file, checking, disabled, onPress }: { file: PickedFile | null; checking: boolean; disabled: boolean; onPress: () => void }) {
+  useTheme();
+  const { t } = useI18n();
+  return (
+    <PressableScale
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={file ? t('imp.chooseOther') : t('imp.choose')}
+      style={{
+        borderWidth: 2,
+        borderStyle: 'dashed',
+        borderColor: file ? colors.border : colors.primary,
+        backgroundColor: file ? colors.trackSoft : colors.primarySoft,
+        borderRadius: radius.lg,
+        padding: space.lg,
+        alignItems: 'center',
+        gap: space.sm,
+        opacity: disabled && !checking ? 0.6 : 1,
+      }}
+    >
+      {checking ? (
+        <>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={[styles.body, { fontWeight: '600' }]}>{t('imp.checking')}</Text>
+        </>
+      ) : file ? (
+        <>
+          <IconBubble icon="file-text" tone="success" size={48} pop />
+          <Text style={[styles.body, { fontWeight: '700', textAlign: 'center' }]} numberOfLines={2}>
+            {file.name}
+          </Text>
+          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.primary }}>{t('imp.chooseOther')}</Text>
+        </>
+      ) : (
+        <>
+          <IconBubble icon="upload-cloud" size={56} pop />
+          <Text style={{ fontSize: 17, fontWeight: '800', color: colors.primary }}>{t('imp.choose')}</Text>
+          <Text style={styles.muted}>{t('imp.dropHint')}</Text>
+        </>
+      )}
+    </PressableScale>
+  );
+}
+
+function StatTile({ icon, label, value, index }: { icon: IconName; label: string; value: string; index: number }) {
   useTheme();
   return (
-    <View style={{ flexDirection: 'row', gap: space.md }}>
-      <View
-        style={{
-          width: 26,
-          height: 26,
-          borderRadius: 13,
-          backgroundColor: colors.primarySoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Text style={{ color: colors.primary, fontWeight: '700' }}>{n}</Text>
+    <FadeIn
+      delay={80 + index * 80}
+      style={{
+        flexGrow: 1,
+        flexBasis: '45%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.sm,
+        backgroundColor: colors.trackSoft,
+        borderRadius: radius.md,
+        padding: space.sm,
+      }}
+    >
+      <IconBubble icon={icon} tone="muted" size={30} />
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.muted, { fontSize: 12 }]}>{label}</Text>
+        <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }} numberOfLines={1}>
+          {value}
+        </Text>
       </View>
-      <Text style={[styles.body, { flex: 1 }]}>{text}</Text>
-    </View>
+    </FadeIn>
   );
 }
 
 function ColumnGuide() {
   useTheme();
   const { t } = useI18n();
-  const cols = [
-    { name: 'date', about: t('imp.colDate') },
-    { name: 'product_id', about: t('imp.colItem') },
-    { name: 'quantity', about: t('imp.colQty') },
-    { name: 'net_sales', about: t('imp.colSales') },
+  const cols: { name: string; about: string; icon: IconName }[] = [
+    { name: 'date', about: t('imp.colDate'), icon: 'calendar' },
+    { name: 'product_id', about: t('imp.colItem'), icon: 'tag' },
+    { name: 'quantity', about: t('imp.colQty'), icon: 'hash' },
+    { name: 'net_sales', about: t('imp.colSales'), icon: 'dollar-sign' },
   ];
   return (
     <View style={{ gap: space.sm }}>
       {cols.map((c) => (
         <View key={c.name} style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
-          <Text
-            style={{
-              fontFamily: 'monospace',
-              fontSize: 13,
-              color: colors.primary,
-              backgroundColor: colors.primarySoft,
-              borderRadius: radius.sm,
-              paddingHorizontal: 6,
-              paddingVertical: 2,
-              minWidth: 96,
-            }}
-          >
-            {c.name}
-          </Text>
-          <Text style={[styles.body, { flex: 1 }]}>{c.about}</Text>
+          <IconBubble icon={c.icon} size={30} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.body, { fontWeight: '600' }]}>{c.about}</Text>
+            <Text style={{ fontFamily: 'monospace', fontSize: 12, color: colors.muted }}>{c.name}</Text>
+          </View>
         </View>
       ))}
     </View>
@@ -301,31 +422,37 @@ function Example() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  useTheme();
-  return (
-    <View style={{ minWidth: 120 }}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={[styles.body, { fontWeight: '600' }]}>{value}</Text>
-    </View>
-  );
-}
-
 function IssueList({ report }: { report: ImportResponse }) {
   useTheme();
   const { t } = useI18n();
   const shown = report.issues.slice(0, MAX_ISSUES_SHOWN);
   const total = report.summary.error_count + report.summary.warning_count;
   return (
-    <View style={{ gap: space.xs }}>
-      <Text style={[styles.body, { fontWeight: '600' }]}>{t('imp.problems')}</Text>
-      {shown.map((i, idx) => (
-        <Text key={idx} style={{ fontSize: 13, lineHeight: 19, color: i.severity === 'error' ? colors.danger : colors.warning }}>
-          {i.line ? t('imp.line', { n: i.line }) : ''}
-          {issueMessage(i.message)}
-          {i.value ? ` ("${i.value}")` : ''}
-        </Text>
-      ))}
+    <View style={{ gap: space.sm }}>
+      <Text style={[styles.body, { fontWeight: '700' }]}>{t('imp.problems')}</Text>
+      {shown.map((i, idx) => {
+        const isError = i.severity === 'error';
+        return (
+          <View
+            key={idx}
+            style={{
+              flexDirection: 'row',
+              gap: space.sm,
+              alignItems: 'flex-start',
+              backgroundColor: isError ? colors.dangerSoft : colors.warningSoft,
+              borderRadius: radius.sm,
+              padding: space.sm,
+            }}
+          >
+            <Feather name={isError ? 'x-circle' : 'alert-triangle'} size={15} color={isError ? colors.danger : colors.warning} style={{ marginTop: 2 }} />
+            <Text style={{ flex: 1, fontSize: 13, lineHeight: 19, color: colors.text }}>
+              {i.line ? t('imp.line', { n: i.line }) : ''}
+              {issueMessage(i.message)}
+              {i.value ? ` ("${i.value}")` : ''}
+            </Text>
+          </View>
+        );
+      })}
       {total > shown.length ? <Text style={styles.muted}>{t('imp.more', { n: formatNumber(total - shown.length) })}</Text> : null}
     </View>
   );

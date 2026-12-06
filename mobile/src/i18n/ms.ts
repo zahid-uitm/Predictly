@@ -334,6 +334,18 @@ export const ms: Record<TKey, string> = {
 
   // ---------------------------------------------------------------- upload
   'imp.title': 'Muat naik jualan',
+  'imp.stepChoose': 'Pilih',
+  'imp.stepCheck': 'Semak',
+  'imp.stepSave': 'Muat naik',
+  'imp.dropHint': 'Fail CSV daripada sistem POS anda',
+  'imp.checking': 'Menyemak fail anda…',
+  'imp.doneTitle': 'Siap!',
+  'imp.chooseMode': 'Apa yang perlu dibuat dengannya?',
+  'imp.helpTitle': 'Mendapatkan fail anda',
+  'imp.helpSub': 'Di mana mencarinya dan rupa fail yang betul.',
+  'imp.how1Title': 'Buka laporan jualan',
+  'imp.how2Title': 'Eksport sebagai CSV',
+  'imp.how3Title': 'Hantar ke telefon anda',
   'imp.subtitle': 'Masukkan jualan daripada sistem POS anda.',
   'imp.current': 'Data semasa anda',
   'imp.records': '{n} rekod jualan',
@@ -470,6 +482,13 @@ export const ms: Record<TKey, string> = {
 
   // ---------------------------------------------------------------- account
   'acct.title': 'Akaun',
+  'acct.signedIn': 'Log masuk sebagai {email}',
+  'acct.setTitle': 'Ikut citarasa anda',
+  'acct.setSub': 'Bahasa anda dan rupa aplikasi.',
+  'acct.moreTitle': 'Bantuan dan alatan',
+  'acct.moreSub': 'Pastikan data anda kemas dan ketahui cara ia berfungsi.',
+  'acct.uploadTile': 'Muat naik jualan baharu',
+  'acct.uploadNote': 'Tambah jualan terkini daripada POS anda.',
   'acct.business': 'Perniagaan',
   'acct.help': 'Cara Predictly berfungsi',
   'acct.helpNote': 'Panduan ringkas untuk setiap skrin.',

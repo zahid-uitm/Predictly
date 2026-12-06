@@ -332,6 +332,18 @@ export const en = {
 
   // ---------------------------------------------------------------- upload
   'imp.title': 'Upload sales',
+  'imp.stepChoose': 'Choose',
+  'imp.stepCheck': 'Check',
+  'imp.stepSave': 'Upload',
+  'imp.dropHint': 'A CSV file from your POS system',
+  'imp.checking': 'Checking your file…',
+  'imp.doneTitle': 'All set!',
+  'imp.chooseMode': 'What should we do with it?',
+  'imp.helpTitle': 'Getting your file',
+  'imp.helpSub': 'Where to find it and what it should look like.',
+  'imp.how1Title': 'Open the sales report',
+  'imp.how2Title': 'Export it as CSV',
+  'imp.how3Title': 'Send it to your phone',
   'imp.subtitle': 'Bring in your sales from your POS system.',
   'imp.current': 'Your current data',
   'imp.records': '{n} sales records',
@@ -468,6 +480,13 @@ export const en = {
 
   // ---------------------------------------------------------------- account
   'acct.title': 'Account',
+  'acct.signedIn': 'Signed in as {email}',
+  'acct.setTitle': 'Make it yours',
+  'acct.setSub': 'Your language and how the app looks.',
+  'acct.moreTitle': 'Help and tools',
+  'acct.moreSub': 'Keep your data tidy and learn how it works.',
+  'acct.uploadTile': 'Upload new sales',
+  'acct.uploadNote': 'Add your latest sales from your POS.',
   'acct.business': 'Business',
   'acct.help': 'How Predictly works',
   'acct.helpNote': 'A short guide to every screen.',

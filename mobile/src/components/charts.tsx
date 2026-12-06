@@ -90,9 +90,10 @@ export function DailyLineChart({
   const open = points.filter((p): p is { date: string; value: number } => p.value != null);
   const plotWidth = Math.max(width - Y_LABEL_WIDTH - 8, 0);
   const n = open.length;
-  const every = Math.max(1, Math.ceil(n / 5)); // about 5 x-axis labels
   const initial = 8;
   const spacing = n > 1 ? (plotWidth - initial * 2) / (n - 1) : plotWidth;
+  // About 5 x-axis labels, but never closer than one label width, so they cannot overlap on narrow phones.
+  const every = Math.max(1, Math.ceil(n / 5), Math.ceil(X_LABEL_WIDTH / Math.max(spacing, 1)));
   const data = open.map((p, i) => ({
     value: p.value,
     labelComponent: i % every === 0 ? xLabel(formatDate(p.date, false), spacing, i === 0) : undefined,

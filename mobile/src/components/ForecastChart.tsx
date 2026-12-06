@@ -14,6 +14,8 @@ const HEIGHT = 230;
 // SVG text defaults to a serif face on web; match the app's sans-serif UI font.
 const FONT = Platform.OS === 'web' ? 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' : undefined;
 const PAD = { top: 14, right: 10, bottom: 26 };
+const MIN_LABEL_GAP = 60;
+const LABEL_HALF = 22; // about half the width of a date label such as 17 Nov
 
 type Slot =
   | { kind: 'actual'; date: string; value: number | null }
@@ -91,7 +93,8 @@ export function ForecastChart({
         .join(' L')} Z`
     : '';
 
-  const labelEvery = Math.max(1, Math.ceil(n / 5));
+  // Space date labels by pixels, not by a fixed count: a label like 17 Nov is ~40 px wide, so keep centres 60 px apart.
+  const labelEvery = Math.max(1, Math.ceil(n / 5), Math.ceil(MIN_LABEL_GAP / Math.max(step, 1)));
   const ticks = Array.from({ length: noOfSections + 1 }, (_, k) => (maxValue / noOfSections) * k);
 
   function pick(e: GestureResponderEvent) {
@@ -153,7 +156,7 @@ export function ForecastChart({
                     y={HEIGHT - 8}
                     fontSize={11}
                     fill={colors.muted}
-                    textAnchor={i === 0 ? 'start' : 'middle'}
+                    textAnchor={i === 0 ? 'start' : x(i) + LABEL_HALF > width ? 'end' : 'middle'}
                   >
                     {formatDate(s.date, false)}
                   </SvgText>

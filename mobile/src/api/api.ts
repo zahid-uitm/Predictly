@@ -88,6 +88,9 @@ export const predictlyApi = createApi({
     register: b.mutation<TokenResponse, { email: string; password: string; business_name: string }>({
       query: (body) => ({ url: '/auth/register', method: 'POST', body }),
     }),
+    googleLogin: b.mutation<TokenResponse, { id_token: string; business_name?: string }>({
+      query: (body) => ({ url: '/auth/google', method: 'POST', body }),
+    }),
     me: b.query<Me, void>({ query: () => '/auth/me', providesTags: ['Me'] }),
 
     datasets: b.query<Dataset[], void>({ query: () => '/datasets', providesTags: ['Datasets'] }),
@@ -160,6 +163,7 @@ export const predictlyApi = createApi({
 
 export const {
   useLoginMutation,
+  useGoogleLoginMutation,
   useRegisterMutation,
   useMeQuery,
   useDatasetsQuery,

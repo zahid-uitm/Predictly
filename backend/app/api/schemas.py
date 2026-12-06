@@ -18,6 +18,12 @@ class RegisterRequest(BaseModel):
         return v.lower()
 
 
+class GoogleLoginRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=4096)
+    # Only needed the first time, when the Google account has no Predictly account yet.
+    business_name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

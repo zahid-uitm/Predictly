@@ -4,6 +4,7 @@ import { Text } from 'react-native';
 
 import { useRegisterMutation } from '@/api/api';
 import { AuthHeader } from '@/components/AuthHeader';
+import { GoogleButton } from '@/components/GoogleButton';
 import { Banner, Button, Card, Field, Screen, styles } from '@/components/ui';
 import { colors } from '@/constants/theme';
 import { useI18n } from '@/i18n';
@@ -65,6 +66,7 @@ export default function RegisterScreen() {
         {error ? <Banner tone="error">{errorMessage(error)}</Banner> : null}
         <Button label={t('auth.create')} onPress={submit} loading={isLoading} disabled={!canSubmit} />
       </Card>
+      <GoogleButton />
       <Text style={[styles.muted, { textAlign: 'center' }]}>
         {t('auth.haveAccount')}{' '}
         <Link href="/login" style={{ color: colors.primary, fontWeight: '600' }}>

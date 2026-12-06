@@ -14,6 +14,8 @@ from app.core.config import get_settings
 
 _SCRYPT = dict(n=2**14, r=8, p=1, dklen=32)
 ALGORITHM = "HS256"
+# Stored as the password hash of accounts created with Google: not a valid scrypt hash, so no password matches it.
+GOOGLE_ONLY_PASSWORD = "google-only"
 
 
 def hash_password(password: str) -> str:

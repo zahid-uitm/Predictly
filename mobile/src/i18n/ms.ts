@@ -67,6 +67,15 @@ export const ms: Record<TKey, string> = {
 
   // ---------------------------------------------------------------- sign in
   'auth.starting': 'Memulakan Predictly…',
+  'google.or': 'atau',
+  'google.continue': 'Teruskan dengan Google',
+  'google.failed': 'Tidak dapat log masuk dengan Google. Semak internet anda dan cuba lagi.',
+  'google.almostTitle': 'Hampir siap',
+  'google.almostBody': 'Akaun Google ini baharu di Predictly. Apakah nama perniagaan anda?',
+  'google.cancel': 'Batal',
+  'srv.googleOff': 'Log masuk Google belum disediakan. Gunakan e-mel dan kata laluan anda.',
+  'srv.googleBad': 'Log masuk Google tidak dapat disemak. Sila cuba lagi.',
+  'srv.googleNoEmail': 'Akaun Google anda tiada alamat e-mel yang disahkan.',
   'auth.tagline': 'Lihat prestasi perniagaan anda dan jangkaan jualan untuk hari-hari akan datang.',
   'auth.registerTagline': 'Daftarkan perniagaan anda. Hanya akaun anda boleh melihat jualan anda.',
   'auth.email': 'E-mel',

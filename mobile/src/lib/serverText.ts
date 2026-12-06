@@ -25,6 +25,9 @@ export function serverMessage(msg: string): string {
   const m = msg.trim();
   if (m === 'Incorrect email or password') return t('srv.badLogin');
   if (m === 'Email already registered') return t('srv.emailTaken');
+  if (m === 'Google sign-in is not set up on the server.') return t('srv.googleOff');
+  if (m === 'The Google sign-in could not be verified. Please try again.') return t('srv.googleBad');
+  if (m === 'Your Google account has no verified email address.') return t('srv.googleNoEmail');
   if (m === 'Invalid or expired token' || m === 'Not authenticated') return t('srv.sessionEnded');
   if (m.startsWith('No sales data imported')) return t('srv.noData');
   if (m.startsWith('No trained model') || m.startsWith('No training jobs')) return t('srv.noModel');

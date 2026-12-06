@@ -65,6 +65,15 @@ export const en = {
 
   // ---------------------------------------------------------------- sign in
   'auth.starting': 'Starting Predictly…',
+  'google.or': 'or',
+  'google.continue': 'Continue with Google',
+  'google.failed': 'Could not sign in with Google. Check your internet and try again.',
+  'google.almostTitle': 'Almost there',
+  'google.almostBody': 'This Google account is new to Predictly. What is your business called?',
+  'google.cancel': 'Cancel',
+  'srv.googleOff': 'Google sign-in is not set up yet. Use your email and password.',
+  'srv.googleBad': 'The Google sign-in could not be checked. Please try again.',
+  'srv.googleNoEmail': 'Your Google account has no verified email address.',
   'auth.tagline': 'See how your business is doing and what sales to expect in the coming days.',
   'auth.registerTagline': 'Set up your business. Only your account can see your sales.',
   'auth.email': 'Email',

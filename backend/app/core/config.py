@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     secret_key: str = "dev-insecure-change-me-not-for-production-use"
     access_token_minutes: int = 60 * 24
     cors_origins: list[str] = ["*"]
+    # OAuth client IDs whose Google ID tokens we accept (the Web client ID the app passes as webClientId).
+    # Empty = "Continue with Google" is turned off. Env: PREDICTLY_GOOGLE_CLIENT_IDS='["123-abc.apps.googleusercontent.com"]'
+    google_client_ids: list[str] = []
 
     # Per-business training (lighter than scripts/train.py so it can run in the API)
     train_in_background: bool = True

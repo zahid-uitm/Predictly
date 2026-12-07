@@ -53,7 +53,7 @@ def test_sarimax_effects_add_up_and_flag_holiday(y):
     e = explain_forecast(m, _meta(y), 10, y)
     pred = m.predict(_future(y, 10), ex)
     for day, p in zip(e["days"], pred):
-        assert day["yhat"] == pytest.approx(p, rel=1e-6)
+        assert day["yhat"] == pytest.approx(p, abs=0.01)  # yhat is rounded to the cent
         assert _parts(day) == pytest.approx(day["yhat"], abs=0.05)
     merdeka = next(d for d in e["days"] if str(d["date"]) == "2025-08-31")
     assert "public_holiday" in {c["key"] for c in merdeka["contributions"]}

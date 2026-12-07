@@ -24,6 +24,26 @@ docker compose exec api python -m scripts.smoke_test   # end-to-end check, ~1 mi
 - Keep **one API worker** (the image does). Training runs inside the API process; a restart marks unfinished jobs
   failed, and users retrain from the app.
 
+### Published images (CD)
+
+After every push to `master` whose checks all pass, GitHub Actions publishes both images to the GitHub Container
+Registry: `ghcr.io/zahid-uitm/predictly-api` and `ghcr.io/zahid-uitm/predictly-web`, each tagged `latest` and
+`sha-<commit>`. A server then needs only `docker-compose.yml` and `.env`, no source code or build:
+
+```bash
+echo <token> | docker login ghcr.io -u zahid-uitm --password-stdin   # once; a token with read:packages
+docker compose pull
+docker compose up -d
+```
+
+- The repository is private, so the images are too: create a personal access token (classic) with only
+  `read:packages` for the server.
+- Pin a version with `PREDICTLY_TAG=sha-abc1234` in `.env`; leave it unset for `latest`. To roll back, set it to an
+  older commit and run the two commands again.
+- The published web image calls the API at the repository variable `PUBLIC_API_URL` (Settings > Secrets and
+  variables > Actions > Variables), or `http://localhost:8000` if it is not set.
+- `docker compose up --build` still builds locally from the source, as before.
+
 ### Backups
 
 Back up both volumes: the database (`docker compose exec db pg_dump -U predictly predictly > backup.sql`) and the

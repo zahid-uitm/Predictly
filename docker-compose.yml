@@ -1,6 +1,7 @@
 # Predictly: PostgreSQL + API + web app.
 #   cp .env.example .env      (then set PREDICTLY_SECRET_KEY and POSTGRES_PASSWORD)
-#   docker compose up --build
+#   docker compose up --build          (build here)
+#   docker compose pull && docker compose up -d   (or use the images CI published, see docs/DEPLOYMENT.md)
 # API: http://localhost:8000/docs   Web app: http://localhost:8080
 services:
   db:
@@ -19,6 +20,7 @@ services:
       retries: 10
 
   api:
+    image: ghcr.io/zahid-uitm/predictly-api:${PREDICTLY_TAG:-latest}
     build: ./backend
     restart: unless-stopped
     depends_on:
@@ -35,6 +37,7 @@ services:
       - "${API_PORT:-8000}:8000"
 
   web:
+    image: ghcr.io/zahid-uitm/predictly-web:${PREDICTLY_TAG:-latest}
     build:
       context: ./mobile
       args:

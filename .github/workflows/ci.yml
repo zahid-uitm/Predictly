@@ -1,4 +1,4 @@
-# Continuous integration: on every push and pull request, check that the backend tests pass (on SQLite and
+# CI/CD: on every push and pull request, check that the backend tests pass (on SQLite and
 # PostgreSQL), that the app typechecks and lints, and that both Docker images still build.
 name: CI
 
@@ -94,3 +94,49 @@ jobs:
         run: docker build --tag predictly-api:ci backend
       - name: Build web app image
         run: docker build --tag predictly-web:ci mobile
+
+  # Continuous delivery: once every check above has passed on master, publish both images to the GitHub Container
+  # Registry (ghcr.io), tagged "latest" and with the commit. A server then only needs `docker compose pull`.
+  publish:
+    name: Publish images to GHCR
+    needs: [backend, mobile, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: predictly-api
+            context: backend
+          - image: predictly-web
+            context: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # The web app has the API address built in: set the repository variable PUBLIC_API_URL to your server's.
+          build-args: |
+            EXPO_PUBLIC_API_URL=${{ vars.PUBLIC_API_URL || 'http://localhost:8000' }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

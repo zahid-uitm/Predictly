@@ -292,7 +292,7 @@ def test_aspects_found_in_malay_english_and_slang(clause, aspects):
 
 @pytest.mark.parametrize("clause,score", [
     ("sedap", 1.0), ("tak sedap", -0.8), ("x sedap lgsg", -0.8), ("tak mahal", 0.5), ("not very clean", -0.8),
-    ("kurang sedap", -0.8), ("Portion ciput", -1.0), ("Biasa je", 0.0), ("Will come again", None),
+    ("kurang sedap", -0.8), ("staff tak layan", -0.4), ("Portion ciput", -1.0), ("Biasa je", 0.0), ("Will come again", None),
 ])
 def test_opinion_words_understand_negation(clause, score):
     assert asp.opinion_score(clause) == score
@@ -410,6 +410,17 @@ def test_weekly_mood_is_compared_with_sales_the_week_after():
     assert link["p_value"] < 0.05
     assert link["after_complaints"] < link["after_others"]
     assert res["weeks"][0]["reviews"] == 3 and "sales_vs_usual" in res["weeks"][0]
+
+
+def test_part_weeks_of_sales_are_left_out():
+    import pandas as pd
+    from app.ml.review_sales import weekly_link
+    reviews, sales = _weeks(16, lambda i, rng: float(rng.uniform(-1, 1)))
+    cut = sales[sales["date"] <= sales["date"].max() - pd.Timedelta(days=5)]      # last week: only 2 days
+    weeks = {w["week"]: w for w in weekly_link(reviews, cut)["weeks"]}
+    last_monday = max(pd.Timestamp(d) for d in cut["date"]).date()
+    last_monday = (last_monday - pd.Timedelta(days=last_monday.weekday())).isoformat()
+    assert last_monday not in weeks or weeks[last_monday]["sales"] is None
 
 
 def test_no_conclusion_from_too_few_weeks_or_no_link():

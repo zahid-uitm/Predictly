@@ -30,6 +30,8 @@ import type {
   Sentiment,
   Aspect,
   ReviewSalesLink,
+  FeedbackLink,
+  FeedbackFormInfo,
   SalesDrivers,
   SalesTrend,
   TokenResponse,
@@ -92,7 +94,7 @@ export interface ReviewImportArgs {
 export const predictlyApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model', 'Periods', 'Reviews'],
+  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model', 'Periods', 'Reviews', 'Feedback'],
   endpoints: (b) => ({
     login: b.mutation<TokenResponse, { email: string; password: string }>({
       query: ({ email, password }) => ({
@@ -190,6 +192,24 @@ export const predictlyApi = createApi({
       invalidatesTags: (res) => (res?.imported ? ['Reviews'] : []),
     }),
     reviewSalesLink: b.query<ReviewSalesLink, void>({ query: () => '/reviews/sales-link', providesTags: ['Reviews', 'Sales'] }),
+    deleteReview: b.mutation<{ deleted: number }, number>({
+      query: (id) => ({ url: `/reviews/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Reviews', 'Feedback'],
+    }),
+    feedbackLink: b.query<FeedbackLink, void>({ query: () => '/feedback/link', providesTags: ['Feedback'] }),
+    newFeedbackLink: b.mutation<FeedbackLink, void>({
+      query: () => ({ url: '/feedback/link/new', method: 'POST' }),
+      invalidatesTags: ['Feedback'],
+    }),
+    setFeedbackActive: b.mutation<FeedbackLink, boolean>({
+      query: (active) => ({ url: '/feedback/link', method: 'PUT', body: { active } }),
+      invalidatesTags: ['Feedback'],
+    }),
+    // The customers' side: no sign-in needed.
+    feedbackForm: b.query<FeedbackFormInfo, string>({ query: (token) => `/f/${encodeURIComponent(token)}` }),
+    sendFeedback: b.mutation<{ ok: boolean }, { token: string; rating: number; comment?: string; website?: string }>({
+      query: ({ token, ...body }) => ({ url: `/f/${encodeURIComponent(token)}`, method: 'POST', body }),
+    }),
     analyseReviews: b.mutation<{ started: boolean }, void>({
       query: () => ({ url: '/reviews/analyse', method: 'POST' }),
       invalidatesTags: ['Reviews'],
@@ -232,4 +252,10 @@ export const {
   useClearReviewsMutation,
   useAnalyseReviewsMutation,
   useReviewSalesLinkQuery,
+  useDeleteReviewMutation,
+  useFeedbackLinkQuery,
+  useNewFeedbackLinkMutation,
+  useSetFeedbackActiveMutation,
+  useFeedbackFormQuery,
+  useSendFeedbackMutation,
 } = predictlyApi;

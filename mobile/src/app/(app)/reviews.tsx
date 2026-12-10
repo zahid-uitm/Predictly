@@ -4,6 +4,7 @@ import { ActivityIndicator, RefreshControl, Text, View } from 'react-native';
 
 import {
   useAnalyseReviewsMutation,
+  useDeleteReviewMutation,
   useClearReviewsMutation,
   useImportReviewsMutation,
   useReviewSummaryQuery,
@@ -13,6 +14,7 @@ import type { Aspect, AspectSummary, PickedFile, Review, ReviewImportResponse, R
 import { type Choice, ColumnCheck, REVIEW_COLUMNS, sameChoice } from '@/components/ColumnCheck';
 import { ChipChoice, GrowBar, IconBubble, Pill, TipRow, type Tone } from '@/components/friendly';
 import { Banner, Button, Card, Screen, styles } from '@/components/ui';
+import { FeedbackQr } from '@/components/FeedbackQr';
 import { ReviewsSales } from '@/components/ReviewsSales';
 import { DropZone, IssueList, StatTile, reportFromError } from '@/components/upload';
 import { colors, radius, space } from '@/constants/theme';
@@ -127,6 +129,7 @@ export default function ReviewsScreen() {
       ) : null}
 
       <AddReviews hasReviews={total > 0} />
+      <FeedbackQr />
 
       <Card title={t('rev.whereTitle')}>
         <TipRow index={0} icon="map-pin" tone="primary" title={t('rev.where1Title')}>
@@ -182,7 +185,7 @@ function Overview({ s }: { s: ReviewSummary }) {
       {s.by_source.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
           {s.by_source.map((x) => (
-            <Pill key={x.source} icon="globe" tone="primary" text={`${sourceName(x.source, t('rev.uploaded'))} · ${formatNumber(x.count)}`} />
+            <Pill key={x.source} icon="globe" tone="primary" text={`${sourceName(x.source, t)} · ${formatNumber(x.count)}`} />
           ))}
         </View>
       ) : null}
@@ -471,12 +474,14 @@ function AddReviews({ hasReviews }: { hasReviews: boolean }) {
 function ReviewRow({ r, first }: { r: Review; first: boolean }) {
   useTheme();
   const { t } = useI18n();
+  const [remove, removing] = useDeleteReviewMutation();
+  const [asking, setAsking] = useState(false);
   return (
     <View style={{ gap: 4, paddingTop: first ? 0 : space.sm, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
         {r.rating != null ? <Stars rating={r.rating} size={14} /> : null}
         <Text style={styles.muted}>{formatDate(r.review_date)}</Text>
-        <Pill text={sourceName(r.source, t('rev.uploaded'))} />
+        <Pill text={sourceName(r.source, t)} />
         {r.sentiment ? <Pill icon={MOOD[r.sentiment].icon} tone={MOOD[r.sentiment].tone} text={t(`feel.${r.sentiment}`)} /> : null}
       </View>
       {r.aspects && r.aspects.length > 0 ? (
@@ -493,6 +498,18 @@ function ReviewRow({ r, first }: { r: Review; first: boolean }) {
       ) : (
         <Text style={[styles.muted, { fontStyle: 'italic' }]}>{t('rev.noText')}</Text>
       )}
+      {/* Remove one review (e.g. an unwanted answer to the feedback form): a second tap confirms. */}
+      <PressableScale
+        onPress={() => (asking ? void remove(r.id) : setAsking(true))}
+        disabled={removing.isLoading}
+        accessibilityLabel={asking ? t('rev.removeOneAsk') : t('rev.removeOne')}
+        style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 }}
+      >
+        <Feather name="trash-2" size={13} color={asking ? colors.danger : colors.muted} />
+        <Text style={{ fontSize: 12, color: asking ? colors.danger : colors.muted, fontWeight: asking ? '700' : '400' }}>
+          {asking ? t('rev.removeOneAsk') : t('rev.removeOne')}
+        </Text>
+      </PressableScale>
     </View>
   );
 }
@@ -512,8 +529,9 @@ function Stars({ rating, size }: { rating: number | null; size: number }) {
   );
 }
 
-function sourceName(source: string, uploaded: string): string {
-  if (source === 'upload') return uploaded;
+function sourceName(source: string, t: ReturnType<typeof useI18n>['t']): string {
+  if (source === 'upload') return t('rev.uploaded');
+  if (source === 'feedback') return t('rev.fromForm');
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 

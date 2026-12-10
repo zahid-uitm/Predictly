@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 from app.ml import sentiment as sm
 
-VERSION = "1"
+VERSION = "2"        # 2: "layan" (to serve / attend to) as an opinion word: "staff tak layan"
 LEXICON_WEIGHT = 0.65
 
 # Opinion words (after slang expansion) -> how positive (+) or negative (-). Whole words.
@@ -35,7 +35,7 @@ OPINION: dict[str, float] = {
     "loved": 1, "amazing": 1, "perfect": 1, "recommended": 1, "recommend": 1, "fresh": 1, "segar": 1,
     "rangup": 1, "crispy": 1, "pekat": 0.7, "berbaloi": 1, "worth": 1, "berpatutan": 1, "murah": 0.7,
     "affordable": 1, "reasonable": 0.7, "cheap": 0.5, "mesra": 1, "peramah": 1, "friendly": 1, "helpful": 1,
-    "polite": 1, "sopan": 1, "cepat": 1, "fast": 1, "quick": 1, "laju": 0.7, "bersih": 1, "clean": 1,
+    "polite": 1, "sopan": 1, "layan": 0.5, "melayan": 0.5, "attentive": 1, "cepat": 1, "fast": 1, "quick": 1, "laju": 0.7, "bersih": 1, "clean": 1,
     "selesa": 1, "comfortable": 1, "cozy": 1, "cosy": 1, "spacious": 1, "luas": 0.7, "generous": 1,
     "kenyang": 0.7, "banyak": 0.3, "besar": 0.3, "ok": 0.3, "okay": 0.3, "boleh": 0.2, "lembut": 0.5,
     "panas": 0.2, "sejuk": 0.2, "wangi": 1, "cantik": 1, "beautiful": 1, "smooth": 0.7, "consistent": 0.7,

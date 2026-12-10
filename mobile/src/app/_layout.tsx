@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
@@ -18,6 +18,8 @@ function RootNavigator() {
   const status = useAppSelector((s) => s.auth.status);
   const { ready: langReady } = useI18n();
   const [splashDone, setSplashDone] = useState(false);
+  // Customers opening the feedback form from a QR code should see it at once, not the owners' app splash.
+  const isFeedbackForm = usePathname().startsWith('/f/');
 
   useEffect(() => {
     dispatch(restoreSession());
@@ -58,7 +60,7 @@ function RootNavigator() {
             </Stack.Protected>
           </Stack>
         ) : null}
-        {!splashDone ? <Splash ready={appReady} onFinish={() => setSplashDone(true)} /> : null}
+        {!splashDone && !isFeedbackForm ? <Splash ready={appReady} onFinish={() => setSplashDone(true)} /> : null}
       </View>
     </ThemeProvider>
   );

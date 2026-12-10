@@ -239,6 +239,19 @@ def analyse_reviews(background: BackgroundTasks, user: User = Depends(get_curren
     return {"started": started, **review_sentiment.counts(db, user.business_id)}
 
 
+@router.delete("/{review_id}")
+def delete_review(review_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Remove one review, e.g. an unwanted answer to the feedback form."""
+    review = db.get(Review, review_id)
+    if review is None or review.business_id != user.business_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Review not found.")
+    db.execute(delete(ReviewAspect).where(ReviewAspect.review_id == review_id))
+    db.execute(delete(ReviewSentiment).where(ReviewSentiment.review_id == review_id))
+    db.delete(review)
+    db.commit()
+    return {"deleted": 1}
+
+
 @router.delete("")
 def clear_reviews(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Remove every review of this business (for starting over after a wrong upload)."""

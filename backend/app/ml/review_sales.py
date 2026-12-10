@@ -176,6 +176,11 @@ def weekly_link(reviews: pd.DataFrame, sales: pd.DataFrame) -> dict:
     if rv.empty or sales.empty:
         return empty
     s = sales.assign(week=[_monday(d) for d in sales["date"]]).groupby("week")["net_sales"].sum()
+    # Only whole weeks: a week the sales data starts or ends in the middle of would look like a drop in sales.
+    first, last = pd.Timestamp(sales["date"].min()).date(), pd.Timestamp(sales["date"].max()).date()
+    s = s[[first <= wk and wk + timedelta(days=6) <= last for wk in s.index]]
+    if s.empty:
+        return empty
     s = s.reindex(pd.date_range(min(s.index), max(s.index), freq="7D").date, fill_value=0.0)
     usual = s.shift(1).rolling(4, min_periods=4).mean()
     vs_usual = (s / usual - 1).where(usual > 0)

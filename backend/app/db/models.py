@@ -147,3 +147,14 @@ class ReviewAspect(Base):
     label: Mapped[str] = mapped_column(String(10))
     polarity: Mapped[float] = mapped_column(Float)
     snippet: Mapped[str] = mapped_column(String(200))
+
+
+class FeedbackLink(Base):
+    """The business's own feedback form: customers open /f/<token> (usually from a QR code on the table) and leave
+    stars and a comment without signing in. A new token stops the old link and QR code from working."""
+    __tablename__ = "feedback_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), unique=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

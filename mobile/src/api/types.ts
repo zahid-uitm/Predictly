@@ -496,6 +496,21 @@ export interface ReviewSalesLink {
   min_weeks: number;
 }
 
+export interface FeedbackLink {
+  token: string;
+  url: string;
+  active: boolean;
+  qr_svg: string;
+  poster_url: string;
+  answers: number;
+  last_answer: string | null;
+}
+
+export interface FeedbackFormInfo {
+  business_name: string;
+  active: boolean;
+}
+
 export interface ReviewSummary {
   total: number;
   with_text: number;

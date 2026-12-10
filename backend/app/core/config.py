@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # Empty = "Continue with Google" is turned off. Env: PREDICTLY_GOOGLE_CLIENT_IDS='["123-abc.apps.googleusercontent.com"]'
     google_client_ids: list[str] = []
 
+    # Where the app's web build is served, for the customer feedback link and its QR code (/f/<token>).
+    # Must be reachable from customers' phones: set it to the public address when deployed.
+    public_web_url: str = "http://localhost:8080"
+
     # Per-business training (lighter than scripts/train.py so it can run in the API)
     train_in_background: bool = True
 

@@ -19,6 +19,8 @@ docker compose exec api python -m scripts.smoke_test   # end-to-end check, ~1 mi
 
 - The API refuses to start in production without `PREDICTLY_SECRET_KEY`.
 - The web app's API address is fixed at build time (`PUBLIC_API_URL`). Rebuild `web` after changing it.
+- Set `PREDICTLY_PUBLIC_WEB_URL` to the web app's public address. The customer feedback link and its QR code
+  (`/f/<code>`) are built from it, so it must open on customers' phones. Make a new QR card after changing it.
 - Set `PREDICTLY_CORS_ORIGINS` to the web app's origin, e.g. `["https://app.example.com"]`. Native apps are not
   subject to CORS.
 - Keep **one API worker** (the image does). Training runs inside the API process; a restart marks unfinished jobs

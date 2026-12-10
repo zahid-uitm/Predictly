@@ -25,3 +25,7 @@ matplotlib>=3.9
 onnxruntime>=1.18
 tokenizers>=0.19
 huggingface_hub>=0.24
+
+# Customer feedback form: QR code and printable poster
+segno>=1.6
+pillow>=10.1

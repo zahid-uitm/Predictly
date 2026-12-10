@@ -426,6 +426,21 @@ export interface Review {
   sentiment?: Sentiment | null;
   polarity?: number | null;
   sentiment_method?: 'text' | 'stars' | 'blend' | null;
+  aspects?: { aspect: Aspect; label: Sentiment; snippet: string }[];
+}
+
+export type Aspect = 'food' | 'drinks' | 'service' | 'waiting' | 'price' | 'portion' | 'cleanliness' | 'place';
+
+export interface AspectSummary {
+  aspect: Aspect;
+  mentions: number;
+  positive: number;
+  neutral: number;
+  negative: number;
+  avg_polarity: number | null;
+  share: number;
+  example_good: string | null;
+  example_bad: string | null;
 }
 
 export type Sentiment = 'positive' | 'neutral' | 'negative';
@@ -467,4 +482,5 @@ export interface ReviewSummary {
     avg_polarity: number | null;
   }[];
   sentiment: SentimentState;
+  aspects: AspectSummary[];
 }

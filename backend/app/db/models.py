@@ -133,3 +133,17 @@ class ReviewSentiment(Base):
     method: Mapped[str] = mapped_column(String(10))              # text, stars, blend
     version: Mapped[str] = mapped_column(String(60))
     analysed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class ReviewAspect(Base):
+    """Something a review talks about (food, service, price...) and how the customer feels about it, from
+    app/ml/aspects.py. Rewritten whenever the review is read again."""
+    __tablename__ = "review_aspects"
+    __table_args__ = (Index("ix_review_aspects_business_aspect", "business_id", "aspect"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), index=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    aspect: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(String(10))
+    polarity: Mapped[float] = mapped_column(Float)
+    snippet: Mapped[str] = mapped_column(String(200))

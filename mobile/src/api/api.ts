@@ -28,6 +28,7 @@ import type {
   ReviewList,
   ReviewSummary,
   Sentiment,
+  Aspect,
   SalesDrivers,
   SalesTrend,
   TokenResponse,
@@ -174,8 +175,9 @@ export const predictlyApi = createApi({
     }),
 
     reviewSummary: b.query<ReviewSummary, void>({ query: () => '/reviews/summary', providesTags: ['Reviews'] }),
-    reviews: b.query<ReviewList, { limit: number; sentiment?: Sentiment }>({
-      query: ({ limit, sentiment }) => `/reviews?limit=${limit}${sentiment ? `&sentiment=${sentiment}` : ''}`,
+    reviews: b.query<ReviewList, { limit: number; sentiment?: Sentiment; aspect?: Aspect }>({
+      query: ({ limit, sentiment, aspect }) =>
+        `/reviews?limit=${limit}${sentiment ? `&sentiment=${sentiment}` : ''}${aspect ? `&aspect=${aspect}` : ''}`,
       providesTags: ['Reviews'],
     }),
     importReviews: b.mutation<ReviewImportResponse, ReviewImportArgs>({

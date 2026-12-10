@@ -1,25 +1,25 @@
-text,rating,label
-"Nasi lemak sedap gila, sambal power! Will come again.",5,positive
-"Waited 40 minutes for teh tarik. Service very slow on Saturday.",2,negative
-"Roti canai rangup, teh tarik kaw. Harga pun berpatutan.",5,positive
-"Food ok but the place is a bit dirty.",3,neutral
-"Order salah dua kali, staff tak layan. Kecewa.",1,negative
-"Mee goreng mamak best, tapi parking susah.",4,positive
-"Kopi O panas memang terbaik, staff mesra.",5,positive
-"Too salty and expensive for the portion.",2,negative
-"x sedap langsung, mahal plak",1,negative
-"Biasa je, nothing special",3,neutral
-"Makanan sampai sejuk, lambat siot",2,negative
-"Sedappp! Anak2 suka sgt",5,positive
-"Tempat bersih, aircond sejuk, wifi laju",5,positive
-"Harga ok, rasa pun ok je",3,neutral
-"Staff rude, never coming back",1,negative
-"Portion besar, berbaloi",4,positive
-"Air manis sgt, nasi keras",2,negative
-"Good place for family dinner",4,positive
-"Lambat tapi makanan sedap",3,neutral
-"Tak pernah kecewa, always consistent",5,positive
-"Ayam goreng hangit, minyak banyak",2,negative
-"Average taste, normal price",3,neutral
-"Servis cepat walaupun ramai orang",4,positive
-"Tandas kotor, tak selesa",2,negative
+text,rating,label,aspects
+"Nasi lemak sedap gila, sambal power! Will come again.",5,positive,food:positive
+Waited 40 minutes for teh tarik. Service very slow on Saturday.,2,negative,waiting:negative; service:negative
+"Roti canai rangup, teh tarik kaw. Harga pun berpatutan.",5,positive,food:positive; drinks:positive; price:positive
+Food ok but the place is a bit dirty.,3,neutral,food:positive; cleanliness:negative
+"Order salah dua kali, staff tak layan. Kecewa.",1,negative,service:negative
+"Mee goreng mamak best, tapi parking susah.",4,positive,food:positive; place:negative
+"Kopi O panas memang terbaik, staff mesra.",5,positive,drinks:positive; service:positive
+Too salty and expensive for the portion.,2,negative,food:negative; price:negative; portion:negative
+"x sedap langsung, mahal plak",1,negative,food:negative; price:negative
+"Biasa je, nothing special",3,neutral,
+"Makanan sampai sejuk, lambat siot",2,negative,food:negative; waiting:negative
+Sedappp! Anak2 suka sgt,5,positive,food:positive
+"Tempat bersih, aircond sejuk, wifi laju",5,positive,cleanliness:positive; place:positive
+"Harga ok, rasa pun ok je",3,neutral,price:neutral; food:neutral
+"Staff rude, never coming back",1,negative,service:negative
+"Portion besar, berbaloi",4,positive,portion:positive; price:positive
+"Air manis sgt, nasi keras",2,negative,drinks:negative; food:negative
+Good place for family dinner,4,positive,place:positive
+Lambat tapi makanan sedap,3,neutral,waiting:negative; food:positive
+"Tak pernah kecewa, always consistent",5,positive,
+"Ayam goreng hangit, minyak banyak",2,negative,food:negative
+"Average taste, normal price",3,neutral,food:neutral; price:neutral
+Servis cepat walaupun ramai orang,4,positive,service:positive; waiting:positive
+"Tandas kotor, tak selesa",2,negative,cleanliness:negative; place:negative

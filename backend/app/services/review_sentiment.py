@@ -11,15 +11,19 @@ import logging
 import threading
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Review, ReviewSentiment
+from app.db.models import Review, ReviewAspect, ReviewSentiment
 from app.db.session import new_session
+from app.ml import aspects as asp
 from app.ml import sentiment as sm
 
 log = logging.getLogger("predictly.sentiment")
 STARS_ONLY = "stars-only"
+# What a reading was made with: the model, the slang list and the aspect lists. Reviews read with anything else
+# are read again.
+VERSION = f"{sm.VERSION}+asp{asp.VERSION}"
 CHUNK = 200
 
 _running: set[int] = set()
@@ -32,13 +36,13 @@ def _not_current(business_id: int):
     return (select(Review.id)
             .outerjoin(ReviewSentiment, ReviewSentiment.review_id == Review.id)
             .where(Review.business_id == business_id,
-                   or_(ReviewSentiment.review_id.is_(None), ReviewSentiment.version != sm.VERSION)))
+                   or_(ReviewSentiment.review_id.is_(None), ReviewSentiment.version != VERSION)))
 
 
 def counts(db: Session, business_id: int) -> dict:
     total = db.execute(select(func.count()).select_from(Review).where(Review.business_id == business_id)).scalar_one()
     current = db.execute(select(func.count()).select_from(ReviewSentiment).where(
-        ReviewSentiment.business_id == business_id, ReviewSentiment.version == sm.VERSION)).scalar_one()
+        ReviewSentiment.business_id == business_id, ReviewSentiment.version == VERSION)).scalar_one()
     stars_only = db.execute(select(func.count()).select_from(ReviewSentiment).where(
         ReviewSentiment.business_id == business_id, ReviewSentiment.version == STARS_ONLY)).scalar_one()
     return {"analysed": current, "stars_only": stars_only, "pending": total - current,
@@ -62,7 +66,8 @@ def start(background: BackgroundTasks, business_id: int, retry: bool = False) ->
 
 
 def run(business_id: int) -> None:
-    """Read every review of the business that has no current sentiment. Runs with its own DB session."""
+    """Read every review of the business that has no current reading: its sentiment and, when the text model is
+    available, its aspects. Runs with its own DB session."""
     db = new_session()
     try:
         try:
@@ -71,12 +76,19 @@ def run(business_id: int) -> None:
             log.warning("business %s: %s", business_id, exc)
             _errors[business_id] = str(exc)
             model = None
-        version = sm.VERSION if model is not None else STARS_ONLY
+        version = VERSION if model is not None else STARS_ONLY
 
         ids = list(db.execute(_not_current(business_id).order_by(Review.id)).scalars())
         for i in range(0, len(ids), CHUNK):
             reviews = db.execute(select(Review).where(Review.id.in_(ids[i:i + CHUNK]))).scalars().all()
-            results = sm.analyse([r.text for r in reviews], [r.rating for r in reviews], model)
+            texts, stars = [r.text for r in reviews], [r.rating for r in reviews]
+            results = sm.analyse(texts, stars, model)
+            found = asp.analyse_aspects(texts, stars, model) if model is not None else None
+            if found is not None:
+                db.execute(delete(ReviewAspect).where(ReviewAspect.review_id.in_([r.id for r in reviews])))
+                db.add_all(ReviewAspect(review_id=r.id, business_id=business_id, aspect=h.aspect, label=h.label,
+                                        polarity=h.polarity, snippet=h.snippet)
+                           for r, hits in zip(reviews, found) for h in hits)
             for r, s in zip(reviews, results):
                 if s is None:          # written review, but no model to read it: stays waiting
                     continue

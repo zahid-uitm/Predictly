@@ -97,6 +97,7 @@ class ReviewOut(BaseModel):
     sentiment: str | None = None       # negative, neutral, positive (None until read)
     polarity: float | None = None      # -1 .. +1
     sentiment_method: str | None = None  # text, stars, blend
+    aspects: list[dict] = []           # [{aspect, label, snippet}]: what the review talks about and how it feels
 
 
 class ReviewList(BaseModel):
@@ -117,3 +118,5 @@ class ReviewSummary(BaseModel):
                                        #   negative, avg_polarity}]
     sentiment: dict                    # {positive, neutral, negative, avg_polarity, analysed, stars_only, pending,
                                        #   running, error, model}
+    aspects: list[dict] = []           # most talked about first: [{aspect, mentions, positive, neutral, negative,
+                                       #   avg_polarity, share (of reviews with text), example_good, example_bad}]

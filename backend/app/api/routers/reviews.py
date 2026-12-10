@@ -15,8 +15,8 @@ from app.core.config import get_settings
 from app.data.columns import signature
 from app.data.reviews import REVIEW_FIELDS, ReviewCheck, check_reviews
 from app.data.validation import ValidationResult, read_sales_file
-from app.db.models import Review, ReviewSentiment, User
-from app.ml import sentiment as sm
+from app.db.models import Review, ReviewAspect, ReviewSentiment, User
+from app.ml.aspects import ASPECTS
 from app.services import review_sentiment
 from app.db.session import get_db
 from app.services.column_layouts import owner_columns, save_columns, saved_columns
@@ -107,21 +107,34 @@ def list_reviews(
     limit: int = Query(20, ge=1, le=200),
     offset: int = Query(0, ge=0),
     sentiment: str | None = Query(None, pattern="^(positive|neutral|negative)$"),
+    aspect: str | None = Query(None, pattern="^(" + "|".join(ASPECTS) + ")$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Newest first, optionally only positive, neutral or negative ones."""
+    """Newest first. ``sentiment`` keeps positive, neutral or negative reviews; with ``aspect`` it keeps the reviews
+    that feel that way about that aspect ("negative" + "service": unhappy about the service)."""
     q = (select(Review, ReviewSentiment)
          .outerjoin(ReviewSentiment, ReviewSentiment.review_id == Review.id)
          .where(Review.business_id == user.business_id))
-    if sentiment:
+    if aspect:
+        about = select(ReviewAspect.review_id).where(ReviewAspect.business_id == user.business_id,
+                                                     ReviewAspect.aspect == aspect)
+        if sentiment:
+            about = about.where(ReviewAspect.label == sentiment)
+        q = q.where(Review.id.in_(about))
+    elif sentiment:
         q = q.where(ReviewSentiment.label == sentiment)
     total = db.execute(select(func.count()).select_from(q.subquery())).scalar_one()
     rows = db.execute(q.order_by(Review.review_date.desc(), Review.id.desc()).limit(limit).offset(offset)).all()
+    found: dict[int, list[dict]] = defaultdict(list)
+    for a in db.execute(select(ReviewAspect).where(ReviewAspect.review_id.in_([r.id for r, _ in rows]))).scalars():
+        found[a.review_id].append({"aspect": a.aspect, "label": a.label, "snippet": a.snippet})
+    order = list(ASPECTS)
     return ReviewList(total=total, items=[
         ReviewOut(id=r.id, review_date=r.review_date, rating=r.rating, text=r.text, source=r.source,
                   sentiment=s.label if s else None, polarity=s.polarity if s else None,
-                  sentiment_method=s.method if s else None)
+                  sentiment_method=s.method if s else None,
+                  aspects=sorted(found[r.id], key=lambda x: order.index(x["aspect"])))
         for r, s in rows])
 
 
@@ -157,7 +170,26 @@ def review_summary(
                          key=lambda x: -x["count"]),
         monthly=[_month(m, v, avg) for m, v in sorted(months.items())[-12:]],
         sentiment=_sentiment(db, background, user.business_id, rows, avg),
+        aspects=_aspects(db, user.business_id, sum(1 for r in rows if r.text), avg),
     )
+
+
+def _aspects(db: Session, business_id: int, with_text: int, avg) -> list[dict]:
+    """Each aspect customers mention: how often, how they feel, and the clearest good and bad example."""
+    by: dict[str, list] = defaultdict(list)
+    for a in db.execute(select(ReviewAspect).where(ReviewAspect.business_id == business_id)).scalars():
+        by[a.aspect].append(a)
+    out = []
+    for aspect, hits in by.items():
+        labels = Counter(h.label for h in hits)
+        best, worst = max(hits, key=lambda h: h.polarity), min(hits, key=lambda h: h.polarity)
+        out.append({"aspect": aspect, "mentions": len(hits), "positive": labels.get("positive", 0),
+                    "neutral": labels.get("neutral", 0), "negative": labels.get("negative", 0),
+                    "avg_polarity": avg([h.polarity for h in hits]),
+                    "share": round(len(hits) / with_text, 3) if with_text else 0.0,
+                    "example_good": best.snippet if best.label == "positive" else None,
+                    "example_bad": worst.snippet if worst.label == "negative" else None})
+    return sorted(out, key=lambda x: (-x["mentions"], list(ASPECTS).index(x["aspect"])))
 
 
 def _month(month: str, rows: list, avg) -> dict:
@@ -175,7 +207,7 @@ def _sentiment(db: Session, background: BackgroundTasks, business_id: int, rows:
     labels = Counter(r.label for r in rows if r.label)
     return {"positive": labels.get("positive", 0), "neutral": labels.get("neutral", 0),
             "negative": labels.get("negative", 0), "avg_polarity": avg([r.polarity for r in rows]),
-            "model": sm.VERSION, **state}
+            "model": review_sentiment.VERSION, **state}
 
 
 @router.post("/analyse")
@@ -188,6 +220,7 @@ def analyse_reviews(background: BackgroundTasks, user: User = Depends(get_curren
 @router.delete("")
 def clear_reviews(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Remove every review of this business (for starting over after a wrong upload)."""
+    db.execute(delete(ReviewAspect).where(ReviewAspect.business_id == user.business_id))
     db.execute(delete(ReviewSentiment).where(ReviewSentiment.business_id == user.business_id))
     n = db.execute(delete(Review).where(Review.business_id == user.business_id)).rowcount
     db.commit()

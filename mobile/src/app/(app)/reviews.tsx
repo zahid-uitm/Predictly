@@ -9,7 +9,7 @@ import {
   useReviewSummaryQuery,
   useReviewsQuery,
 } from '@/api/api';
-import type { PickedFile, Review, ReviewImportResponse, ReviewSummary, Sentiment } from '@/api/types';
+import type { Aspect, AspectSummary, PickedFile, Review, ReviewImportResponse, ReviewSummary, Sentiment } from '@/api/types';
 import { type Choice, ColumnCheck, REVIEW_COLUMNS, sameChoice } from '@/components/ColumnCheck';
 import { ChipChoice, GrowBar, IconBubble, Pill, TipRow, type Tone } from '@/components/friendly';
 import { Banner, Button, Card, Screen, styles } from '@/components/ui';
@@ -17,7 +17,7 @@ import { DropZone, IssueList, StatTile, reportFromError } from '@/components/upl
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber } from '@/lib/format';
-import { FadeIn } from '@/lib/motion';
+import { FadeIn, PressableScale } from '@/lib/motion';
 import { pickCsv } from '@/lib/pickCsv';
 import { noteMessage } from '@/lib/serverText';
 import { useTheme } from '@/theme';
@@ -28,6 +28,16 @@ const MOOD: Record<Sentiment, { icon: 'smile' | 'meh' | 'frown'; tone: Tone }> =
   positive: { icon: 'smile', tone: 'success' },
   neutral: { icon: 'meh', tone: 'muted' },
   negative: { icon: 'frown', tone: 'warning' },   // amber, not red, as elsewhere in the app
+};
+const ASPECT_ICON: Record<Aspect, React.ComponentProps<typeof Feather>['name']> = {
+  food: 'award',
+  drinks: 'coffee',
+  service: 'users',
+  waiting: 'clock',
+  price: 'tag',
+  portion: 'pie-chart',
+  cleanliness: 'droplet',
+  place: 'home',
 };
 
 /** Customer reviews: upload them from any platform or feedback form, see how customers rate the business. */
@@ -41,7 +51,8 @@ export default function ReviewsScreen() {
   const busy = Boolean(feel && (feel.running || (feel.pending > 0 && !feel.error)));
   const [limit, setLimit] = useState(PAGE);
   const [mood, setMood] = useState<Mood>('all');
-  const list = useReviewsQuery({ limit, sentiment: mood === 'all' ? undefined : mood });
+  const [aspect, setAspect] = useState<Aspect | null>(null);
+  const list = useReviewsQuery({ limit, sentiment: mood === 'all' ? undefined : mood, aspect: aspect ?? undefined });
   if (busy !== reading) setReading(busy);
   const { refetch } = list;
   const wasBusy = useRef(false);
@@ -68,11 +79,22 @@ export default function ReviewsScreen() {
       {summary.error ? <Banner tone="error">{errorMessage(summary.error)}</Banner> : null}
       {summary.data && total > 0 ? <Overview s={summary.data} /> : null}
       {summary.data && total > 0 ? <Feelings s={summary.data} /> : null}
-
-      <AddReviews hasReviews={total > 0} />
+      {summary.data && summary.data.aspects.length > 0 ? (
+        <Aspects
+          items={summary.data.aspects}
+          selected={aspect}
+          onSelect={(a) => {
+            setAspect(a === aspect ? null : a);
+            setLimit(PAGE);
+          }}
+        />
+      ) : null}
 
       {total > 0 && list.data ? (
-        <Card title={t('rev.latest')}>
+        <Card title={aspect ? t('asp.about', { aspect: t(`asp.${aspect}`) }) : t('rev.latest')}>
+          {aspect ? (
+            <Button label={t('asp.showAll')} variant="secondary" onPress={() => setAspect(null)} />
+          ) : null}
           <ChipChoice<Mood>
             value={mood}
             onChange={(m) => {
@@ -100,6 +122,8 @@ export default function ReviewsScreen() {
           ) : null}
         </Card>
       ) : null}
+
+      <AddReviews hasReviews={total > 0} />
 
       <Card title={t('rev.whereTitle')}>
         <TipRow index={0} icon="map-pin" tone="primary" title={t('rev.where1Title')}>
@@ -214,6 +238,84 @@ function Feelings({ s }: { s: ReviewSummary }) {
         <Text style={[styles.muted, { flex: 1 }]}>{t('feel.how')}</Text>
       </View>
     </Card>
+  );
+}
+
+/** What customers talk about: each aspect, how often it comes up, and how customers feel about it. */
+function Aspects({ items, selected, onSelect }: { items: AspectSummary[]; selected: Aspect | null; onSelect: (a: Aspect) => void }) {
+  useTheme();
+  const { t } = useI18n();
+  const name = (a: Aspect) => t(`asp.${a}`);
+  const enough = items.filter((a) => a.mentions >= 2 && a.avg_polarity != null);
+  const best = [...enough].sort((a, b) => (b.avg_polarity ?? 0) - (a.avg_polarity ?? 0))[0];
+  const worst = [...enough].filter((a) => a.negative > 0).sort((a, b) => b.negative - a.negative || (a.avg_polarity ?? 0) - (b.avg_polarity ?? 0))[0];
+  return (
+    <Card title={t('asp.title')}>
+      {best && (best.avg_polarity ?? 0) >= 0.2 ? (
+        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+          <Feather name="thumbs-up" size={16} color={colors.success} style={{ marginTop: 2 }} />
+          <Text style={[styles.body, { flex: 1 }]}>{t('asp.best', { aspect: name(best.aspect).toLowerCase() })}</Text>
+        </View>
+      ) : null}
+      {worst && worst.aspect !== best?.aspect ? (
+        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+          <Feather name="alert-circle" size={16} color={colors.warning} style={{ marginTop: 2 }} />
+          <Text style={[styles.body, { flex: 1 }]}>{t('asp.worst', { aspect: name(worst.aspect), n: formatNumber(worst.negative) })}</Text>
+        </View>
+      ) : null}
+      {items.map((a, i) => {
+        const on = selected === a.aspect;
+        const quote = a.example_bad ?? a.example_good;
+        return (
+          <PressableScale
+            key={a.aspect}
+            onPress={() => onSelect(a.aspect)}
+            accessibilityLabel={t('asp.tapHint', { aspect: name(a.aspect) })}
+            style={{
+              gap: 6,
+              padding: space.sm,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: on ? colors.primary : colors.border,
+              backgroundColor: on ? colors.primarySoft : 'transparent',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+              <IconBubble icon={ASPECT_ICON[a.aspect]} tone={on ? 'primary' : 'muted'} size={30} />
+              <Text style={[styles.body, { fontWeight: '700', flex: 1 }]}>{name(a.aspect)}</Text>
+              <Text style={styles.muted}>{a.mentions === 1 ? t('asp.mention1') : t('asp.mentions', { n: formatNumber(a.mentions) })}</Text>
+              <Feather name={on ? 'x' : 'chevron-right'} size={16} color={colors.muted} />
+            </View>
+            <MoodBar positive={a.positive} neutral={a.neutral} negative={a.negative} delay={i * 60} />
+            <View style={{ flexDirection: 'row', gap: space.md }}>
+              <Text style={{ fontSize: 12, color: colors.success }}>{t('asp.good', { n: formatNumber(a.positive) })}</Text>
+              <Text style={{ fontSize: 12, color: colors.muted }}>{t('asp.okay', { n: formatNumber(a.neutral) })}</Text>
+              <Text style={{ fontSize: 12, color: colors.warning }}>{t('asp.bad', { n: formatNumber(a.negative) })}</Text>
+            </View>
+            {quote ? (
+              <Text style={[styles.muted, { fontStyle: 'italic' }]} numberOfLines={2}>
+                “{quote}”
+              </Text>
+            ) : null}
+          </PressableScale>
+        );
+      })}
+      <Text style={styles.muted}>{t('asp.note')}</Text>
+    </Card>
+  );
+}
+
+/** A bar split into happy, okay and unhappy. */
+function MoodBar({ positive, neutral, negative, delay = 0 }: { positive: number; neutral: number; negative: number; delay?: number }) {
+  useTheme();
+  const total = positive + neutral + negative;
+  if (!total) return null;
+  return (
+    <FadeIn delay={delay} style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.track }}>
+      {positive ? <View style={{ flex: positive, backgroundColor: colors.success }} /> : null}
+      {neutral ? <View style={{ flex: neutral, backgroundColor: colors.barMuted }} /> : null}
+      {negative ? <View style={{ flex: negative, backgroundColor: colors.warning }} /> : null}
+    </FadeIn>
   );
 }
 
@@ -374,6 +476,13 @@ function ReviewRow({ r, first }: { r: Review; first: boolean }) {
         <Pill text={sourceName(r.source, t('rev.uploaded'))} />
         {r.sentiment ? <Pill icon={MOOD[r.sentiment].icon} tone={MOOD[r.sentiment].tone} text={t(`feel.${r.sentiment}`)} /> : null}
       </View>
+      {r.aspects && r.aspects.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {r.aspects.map((a) => (
+            <Pill key={a.aspect} icon={MOOD[a.label].icon} tone={MOOD[a.label].tone} text={t(`asp.${a.aspect}`)} />
+          ))}
+        </View>
+      ) : null}
       {r.text ? (
         <Text style={[styles.body, { lineHeight: 21 }]} numberOfLines={5}>
           {r.text}

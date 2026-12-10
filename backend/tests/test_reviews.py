@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.data.columns import read_table
 from app.data.reviews import check_reviews, ratings
 from app.db.session import reset_engine
+from app.ml import aspects as asp
 from app.ml import sentiment as sm
 from app.services import review_sentiment
 
@@ -172,7 +173,7 @@ def test_import_stores_each_review_once_and_summarises(client):
     assert listed["total"] == 3 and len(listed["items"]) == 2
     assert listed["items"][0]["review_date"] == "2026-12-01"               # newest first
     assert set(listed["items"][0]) == {"id", "review_date", "rating", "text", "source", "sentiment", "polarity",
-                                       "sentiment_method"}
+                                       "sentiment_method", "aspects"}
 
     s = client.get("/reviews/summary", headers=h).json()
     assert s["total"] == 3 and s["with_text"] == 2 and s["avg_rating"] == 3.67
@@ -241,7 +242,7 @@ def test_sentiment_is_read_after_upload_and_can_be_filtered(client):
 
     s = client.get("/reviews/summary", headers=h).json()["sentiment"]
     assert (s["positive"], s["neutral"], s["negative"]) == (2, 0, 1)
-    assert s["pending"] == 0 and s["analysed"] == 3 and s["model"] == sm.VERSION
+    assert s["pending"] == 0 and s["analysed"] == 3 and s["model"] == review_sentiment.VERSION
     bad = client.get("/reviews?sentiment=negative", headers=h).json()
     assert bad["total"] == 1 and bad["items"][0]["text"].startswith("Waited")
     assert client.get("/reviews?sentiment=angry", headers=h).status_code == 422
@@ -264,3 +265,69 @@ def test_without_the_model_stars_are_read_and_text_waits(client):
     s = client.get("/reviews/summary", headers=h).json()["sentiment"]
     assert s["pending"] == 0 and s["stars_only"] == 0 and s["error"] is None
     assert (s["positive"], s["negative"]) == (1, 1)
+
+
+# ---------------------------------------------------------------- aspects
+def test_reviews_are_split_into_clauses_at_turns():
+    assert asp.clauses("Mee goreng mamak best, tapi parking susah.") == ["Mee goreng mamak best", "parking susah"]
+    assert asp.clauses("Food ok but the place is a bit dirty!") == ["Food ok", "the place is a bit dirty"]
+    assert asp.clauses("Sedap walaupun mahal sikit") == ["Sedap", "mahal sikit"]
+
+
+@pytest.mark.parametrize("clause,aspects", [
+    ("Nasi lemak sedap gila", ["food"]),
+    ("Waited 40 minutes for teh tarik", ["drinks", "waiting"]),
+    ("staff tak layan", ["service"]),
+    ("Harga berpatutan", ["price"]),
+    ("RM15 for this?", ["price"]),
+    ("Portion ciput", ["portion"]),
+    ("Tandas kotor", ["cleanliness"]),
+    ("aircond sejuk, wifi laju", ["place"]),           # "air" in "aircond" is not a drink
+    ("lmbt siot", ["waiting"]),                         # slang: "lmbt" is "lambat"
+    ("Will come again", []),
+])
+def test_aspects_found_in_malay_english_and_slang(clause, aspects):
+    assert asp.find_aspects(clause) == aspects
+
+
+@pytest.mark.parametrize("clause,score", [
+    ("sedap", 1.0), ("tak sedap", -0.8), ("x sedap lgsg", -0.8), ("tak mahal", 0.5), ("not very clean", -0.8),
+    ("kurang sedap", -0.8), ("Portion ciput", -1.0), ("Biasa je", 0.0), ("Will come again", None),
+])
+def test_opinion_words_understand_negation(clause, score):
+    assert asp.opinion_score(clause) == score
+
+
+def test_each_aspect_gets_its_own_feeling():
+    texts = ["Mee goreng sedap, tapi tempat kotor", "Service slow", None, "Will come again"]
+    hits = asp.analyse_aspects(texts, [3, None, 5, 4], FakeModel())
+    assert [(h.aspect, h.label) for h in hits[0]] == [("food", "positive"), ("cleanliness", "negative"),
+                                                       ("place", "negative")]
+    assert hits[0][1].snippet == "tempat kotor"
+    assert [(h.aspect, h.label) for h in hits[1]] == [("service", "negative"), ("waiting", "negative")]
+    assert hits[2] == [] and hits[3] == []
+    # The opinion words decide when the model is unsure: a model that reads everything as neutral still gets it.
+    class Unsure:
+        def probabilities(self, t):
+            import numpy as np
+            return np.array([[0.2, 0.6, 0.2]] * len(t))
+    assert asp.analyse_aspects(["Staff kasar"], [None], Unsure())[0][0].label == "negative"
+    assert asp.analyse_aspects(["Staff kasar"], [None], Unsure(), lexicon=False)[0][0].label == "neutral"
+
+
+def test_aspects_are_summarised_and_filterable(client):
+    h = _register(client, "aspects@cafe.my")
+    assert _upload(client, h, GOOGLE_EXPORT).json()["added"] == 3
+    s = {a["aspect"]: a for a in client.get("/reviews/summary", headers=h).json()["aspects"]}
+    assert set(s) == {"food", "drinks", "service", "waiting"}
+    assert s["food"]["positive"] == 1 and s["food"]["example_good"] == "Nasi lemak sedap gila"
+    assert s["service"]["negative"] == 1 and s["service"]["example_bad"] == "Service very slow"
+    assert s["service"]["share"] == 0.5                                # 1 of the 2 reviews with text
+
+    bad_service = client.get("/reviews?aspect=service&sentiment=negative", headers=h).json()
+    assert bad_service["total"] == 1 and bad_service["items"][0]["text"].startswith("Waited")
+    assert {a["aspect"] for a in bad_service["items"][0]["aspects"]} == {"drinks", "service", "waiting"}
+    assert client.get("/reviews?aspect=service&sentiment=positive", headers=h).json()["total"] == 0
+    assert client.get("/reviews?aspect=parking", headers=h).status_code == 422
+    assert client.delete("/reviews", headers=h).json() == {"deleted": 3}
+    assert client.get("/reviews/summary", headers=h).json()["aspects"] == []

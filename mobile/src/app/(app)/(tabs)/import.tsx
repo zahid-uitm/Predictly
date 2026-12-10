@@ -3,8 +3,9 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
-import { useDatasetsQuery, useImportDatasetMutation, useLoadDemoMutation } from '@/api/api';
+import { type ColumnChoice, useDatasetsQuery, useImportDatasetMutation, useLoadDemoMutation } from '@/api/api';
 import type { ImportResponse, PickedFile } from '@/api/types';
+import { ColumnCheck, missingFields, sameChoice } from '@/components/ColumnCheck';
 import { ChipChoice, IconBubble, SectionHeader, TipRow } from '@/components/friendly';
 import { TrainingStatus } from '@/components/TrainingStatus';
 import { Banner, Button, Card, Screen, Title, styles } from '@/components/ui';
@@ -13,7 +14,7 @@ import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber } from '@/lib/format';
 import { FadeIn, PressableScale } from '@/lib/motion';
 import { pickCsv } from '@/lib/pickCsv';
-import { issueMessage } from '@/lib/serverText';
+import { issueMessage, noteMessage } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
 const MAX_ISSUES_SHOWN = 20;
@@ -34,10 +35,28 @@ export default function ImportScreen() {
   const [loadDemo, demoState] = useLoadDemoMutation();
 
   const [file, setFile] = useState<PickedFile | null>(null);
-  const [report, setReport] = useState<ImportResponse | null>(null);
+  const [report, setReportState] = useState<ImportResponse | null>(null);
+  // The owner's choice of columns; starts as what the server matched.
+  const [choice, setChoice] = useState<ColumnChoice>({});
   const [mode, setMode] = useState<'replace' | 'append'>('replace');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ImportResponse | null>(null);
+
+  function setReport(r: ImportResponse | null) {
+    setReportState(r);
+    setChoice({ ...(r?.columns?.fields ?? {}) });
+  }
+
+  /** Check the file (nothing is stored), with the owner's columns when they changed any. */
+  async function check(picked: PickedFile, columns?: ColumnChoice) {
+    try {
+      setReport(await importDataset({ file: picked, preview: true, columns }).unwrap());
+    } catch (err) {
+      const r = reportFromError(err);
+      if (r) setReport(r);
+      else setError(errorMessage(err));
+    }
+  }
 
   const current = datasets?.[0];
   const busy = importState.isLoading || demoState.isLoading;
@@ -56,20 +75,21 @@ export default function ImportScreen() {
     setFile(picked);
     setReport(null);
     // Check straight away so the owner sees problems before anything is stored.
-    try {
-      setReport(await importDataset({ file: picked, preview: true }).unwrap());
-    } catch (err) {
-      const r = reportFromError(err);
-      if (r) setReport(r);
-      else setError(errorMessage(err));
-    }
+    await check(picked);
+  }
+
+  async function recheck() {
+    if (!file) return;
+    setError(null);
+    await check(file, choice);
   }
 
   async function confirmImport() {
     if (!file) return;
     setError(null);
     try {
-      const res = await importDataset({ file, mode }).unwrap();
+      // Send the columns the owner saw, so the server remembers them for the next file from this POS.
+      const res = await importDataset({ file, mode, columns: report?.columns?.fields }).unwrap();
       setDone(res);
       setFile(null);
       setReport(null);
@@ -90,7 +110,11 @@ export default function ImportScreen() {
   }
 
   const s = report?.summary;
-  const canImport = Boolean(s && s.ok && s.valid_rows > 0);
+  const cols = report?.columns ?? null;
+  const dirty = cols ? !sameChoice(choice, cols.fields) : false;
+  const columnsMissing = cols ? missingFields(cols.fields).length > 0 : false;
+  const unsure = cols?.source === 'detected' && Object.values(cols.confidence).includes('low');
+  const canImport = Boolean(s && s.ok && s.valid_rows > 0 && !dirty);
   const checking = importState.isLoading && !report;
   // Where the owner is: 0 choose a file, 1 it is being checked or has problems, 2 ready to upload, 3 uploaded.
   const step = done ? 3 : canImport ? 2 : file ? 1 : 0;
@@ -125,7 +149,11 @@ export default function ImportScreen() {
 
         {s ? (
           <View style={{ gap: space.md }}>
-            {s.fatal ? (
+            {dirty ? (
+              <Banner tone="info">{t('colm.editedBanner')}</Banner>
+            ) : s.fatal && columnsMissing ? (
+              <Banner tone="warning">{t('imp.fatalColumns')}</Banner>
+            ) : s.fatal ? (
               <Banner tone="error">{t('imp.fatal')}</Banner>
             ) : s.rejected_rows > 0 ? (
               <Banner tone="warning">
@@ -135,7 +163,31 @@ export default function ImportScreen() {
               <Banner tone="success">{t('imp.allGood', { n: formatNumber(s.total_rows) })}</Banner>
             )}
 
-            {!s.fatal ? (
+            {cols ? (
+              <ColumnCheck
+                info={cols}
+                choice={choice}
+                onChange={setChoice}
+                dirty={dirty}
+                onRecheck={recheck}
+                checking={importState.isLoading}
+              />
+            ) : null}
+
+            {canImport && unsure ? <Banner tone="warning">{t('colm.checkLow')}</Banner> : null}
+
+            {report.notes && report.notes.length > 0 && !dirty ? (
+              <View style={{ gap: space.xs }}>
+                {report.notes.map((n) => (
+                  <View key={n} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+                    <Feather name="info" size={15} color={colors.primary} style={{ marginTop: 2 }} />
+                    <Text style={[styles.muted, { flex: 1 }]}>{noteMessage(n)}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {!s.fatal && !dirty ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                 <StatTile index={0} icon="list" label={t('imp.statRecords')} value={formatNumber(s.valid_rows)} />
                 <StatTile index={1} icon="package" label={t('imp.statProducts')} value={formatNumber(s.products)} />
@@ -144,7 +196,7 @@ export default function ImportScreen() {
               </View>
             ) : null}
 
-            {report.issues.length > 0 ? <IssueList report={report} /> : null}
+            {report.issues.length > 0 && !dirty && !(s.fatal && columnsMissing) ? <IssueList report={report} /> : null}
 
             {canImport ? (
               <>

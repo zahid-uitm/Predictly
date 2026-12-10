@@ -71,3 +71,6 @@ class ImportResponse(BaseModel):
     issues: list[dict]
     preview_rows: list[dict] = []
     training_job: TrainingJobOut | None = None
+    # Which file column became which field: {fields, confidence, source, headers, unused}. See app/data/columns.py.
+    columns: dict | None = None
+    notes: list[str] = []

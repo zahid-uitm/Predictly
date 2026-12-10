@@ -1,8 +1,8 @@
 """Validation of uploaded sales CSV files.
 
 Design:
-- Column names are normalised (trimmed, lower-cased, spaces -> underscores) and a
-  small alias map is applied (e.g. ``qty`` -> ``quantity``).
+- The file may come from any POS: ``columns.py`` finds the header row and works out which column is the date,
+  item, quantity and sales (or uses the mapping the owner confirmed). Values may carry "RM", commas and times.
 - Missing required columns is a *fatal* error: nothing is imported.
 - Row-level problems are reported with the original CSV line number
   (header = line 1) and the offending rows are excluded; valid rows are kept.
@@ -11,7 +11,7 @@ Design:
 
 from __future__ import annotations
 
-import io
+import csv
 from dataclasses import dataclass, field
 from datetime import date
 from typing import BinaryIO, Literal
@@ -19,29 +19,16 @@ from typing import BinaryIO, Literal
 import numpy as np
 import pandas as pd
 
+from app.data.columns import (
+    FIELDS, Mapping, RawTable, apply_mapping, clean_number_series, detect_mapping, missing_required, parse_dates,
+    read_table,
+)
+
 REQUIRED_COLUMNS = ["date", "product_id", "quantity", "net_sales"]
 OPTIONAL_COLUMNS = [
     "transaction_id", "outlet_id", "product_name", "category", "unit_price",
-    "discount", "promotion_flag", "stock_on_hand", "timestamp",
+    "discount", "promotion_flag", "stock_on_hand",
 ]
-COLUMN_ALIASES = {
-    "qty": "quantity",
-    "quantity_sold": "quantity",
-    "sales": "net_sales",
-    "net_amount": "net_sales",
-    "amount": "net_sales",
-    "sku": "product_id",
-    "item_id": "product_id",
-    "item_name": "product_name",
-    "product": "product_name",
-    "price": "unit_price",
-    "promo": "promotion_flag",
-    "store_id": "outlet_id",
-    "branch_id": "outlet_id",
-    "sale_date": "date",
-    "transaction_date": "date",
-}
-DATE_FORMATS = ["%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"]
 MAX_REPORTED_ISSUES = 500
 
 Severity = Literal["error", "warning"]
@@ -67,6 +54,8 @@ class ValidationResult:
     fatal: bool = False
     error_count: int | None = None    # full counts (issues list may be truncated)
     warning_count: int | None = None
+    mapping: dict | None = None       # which file column became which field (see Mapping.to_dict)
+    notes: list[str] = field(default_factory=list)   # what was worked out, e.g. sales = quantity x price
 
     @property
     def errors(self) -> list[Issue]:
@@ -97,28 +86,6 @@ class ValidationResult:
         }
 
 
-def normalise_columns(cols: list[str]) -> list[str]:
-    out = []
-    for c in cols:
-        n = str(c).strip().lower().replace(" ", "_").replace("-", "_")
-        out.append(COLUMN_ALIASES.get(n, n))
-    return out
-
-
-def _parse_dates(s: pd.Series) -> pd.Series:
-    """Parse strings to dates trying several explicit formats (no ambiguous guessing)."""
-    s = s.astype("string").str.strip()
-    # Accept timestamps like "2024-01-05 13:22:00" by keeping the date part.
-    s = s.str.split(" ").str[0].str.split("T").str[0]
-    result = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
-    for fmt in DATE_FORMATS:
-        missing = result.isna()
-        if not missing.any():
-            break
-        result[missing] = pd.to_datetime(s[missing], format=fmt, errors="coerce")
-    return result
-
-
 def _num(s: pd.Series, errors: str = "coerce") -> pd.Series:
     """Numeric parse that always returns float64 (avoids nullable Int64 surprises)."""
     return pd.to_numeric(s.astype("object"), errors=errors).astype("float64")
@@ -131,44 +98,73 @@ def _parse_bool(s: pd.Series) -> pd.Series:
     return norm.map(mapping)
 
 
-def read_csv_bytes(content: bytes | BinaryIO) -> pd.DataFrame:
-    if not isinstance(content, (bytes, bytearray)):
-        content = content.read()
-    for enc in ("utf-8-sig", "latin-1"):
-        try:
-            return pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False, encoding=enc)
-        except UnicodeDecodeError:
-            continue
-    raise ValueError("Unable to decode CSV file (expected UTF-8).")
+def _samples(raw: pd.DataFrame) -> dict[str, str]:
+    """The first filled-in value of each column, so the owner can tell the columns apart when choosing."""
+    out = {}
+    for c in raw.columns:
+        filled = raw[c][raw[c].str.strip() != ""]
+        out[str(c)] = str(filled.iloc[0])[:40] if len(filled) else ""
+    return out
 
 
-def validate_sales(raw: pd.DataFrame, today: date | None = None) -> ValidationResult:
-    """Validate a raw (all-string) sales DataFrame."""
+def _fatal(message: str, total: int, mapping: dict | None = None) -> ValidationResult:
+    return ValidationResult(pd.DataFrame(), [Issue("error", message)], total, True, mapping=mapping)
+
+
+def validate_sales(
+    raw: pd.DataFrame,
+    today: date | None = None,
+    columns: dict[str, str] | None = None,
+    lines: list[int] | None = None,
+    source: str = "detected",
+) -> ValidationResult:
+    """Validate a raw (all-string) sales table.
+
+    ``columns`` maps Predictly's fields to the file's columns (from the owner or a saved layout); without it the
+    columns are detected. ``lines`` are the file line numbers of the rows (default: header on line 1).
+    """
     today = today or date.today()
-    df = raw.copy()
-    df.columns = normalise_columns(list(df.columns))
-    total = len(df)
-    issues: list[Issue] = []
+    raw = raw.reset_index(drop=True).astype(str)
+    total = len(raw)
+    headers = [str(c) for c in raw.columns]
 
-    dup_cols = df.columns[df.columns.duplicated()].tolist()
-    if dup_cols:
-        return ValidationResult(pd.DataFrame(), [Issue("error", f"Duplicate column(s) after normalisation: {dup_cols}")], total, True)
+    if columns is None:
+        mapping = detect_mapping(raw)
+    else:
+        empty = {**Mapping(source=source).to_dict(headers), "samples": _samples(raw)}
+        unknown_fields = [f for f in columns if f not in FIELDS]
+        if unknown_fields:
+            return _fatal(f"Unknown field(s): {', '.join(unknown_fields)}.", total)
+        absent = [c for c in columns.values() if c not in raw.columns]
+        if absent:
+            return _fatal(f"Column(s) not in this file: {', '.join(absent)}.", total, empty)
+        if len(set(columns.values())) < len(columns):
+            return _fatal("The same column was chosen for two fields.", total, empty)
+        mapping = Mapping(dict(columns), {f: "high" for f in columns}, source)
+    mapping_info = mapping.to_dict(headers)
+    mapping_info["samples"] = _samples(raw)
 
-    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
+    missing = missing_required(mapping.columns)
     if missing:
         msg = f"Missing required column(s): {', '.join(missing)}. Required: {', '.join(REQUIRED_COLUMNS)}."
-        return ValidationResult(pd.DataFrame(), [Issue("error", msg)], total, True)
+        return _fatal(msg, total, mapping_info)
     if total == 0:
-        return ValidationResult(pd.DataFrame(columns=df.columns), [Issue("error", "File contains no data rows.")], 0, True)
+        return ValidationResult(pd.DataFrame(columns=REQUIRED_COLUMNS), [Issue("error", "File contains no data rows.")],
+                                0, True, mapping=mapping_info)
 
-    known = set(REQUIRED_COLUMNS) | set(OPTIONAL_COLUMNS)
-    unknown = [c for c in df.columns if c not in known]
-    if unknown:
-        issues.append(Issue("warning", f"Ignoring unrecognised column(s): {', '.join(unknown)}"))
-        df = df.drop(columns=unknown)
+    applied = apply_mapping(raw, mapping.columns)
+    df = applied.frame
+    issues: list[Issue] = []
+    lines_s = pd.Series(lines if lines is not None else np.arange(total) + 2, index=df.index)
+    skip = pd.Series(False, index=df.index)
+    if applied.totals_rows:
+        # A report's "Total" line is not a sale and not a problem: leave it out of the line count too.
+        skip.iloc[applied.totals_rows] = True
+        total -= len(applied.totals_rows)
+        issues.append(Issue("warning", f"{len(applied.totals_rows)} total line(s) skipped."))
 
-    df = df.astype("string").apply(lambda c: c.str.strip())
-    lines = pd.Series(np.arange(total) + 2, index=df.index)
+    df = df[~skip].astype("string").apply(lambda c: c.str.strip())
+    lines = lines_s[~skip]
     bad = pd.Series(False, index=df.index)
 
     def flag(mask: pd.Series, column: str, message: str, severity: Severity = "error") -> None:
@@ -184,16 +180,16 @@ def validate_sales(raw: pd.DataFrame, today: date | None = None) -> ValidationRe
     raw_vals = df.copy()
 
     # --- date
-    parsed_date = _parse_dates(df["date"])
-    flag(parsed_date.isna(), "date", f"Invalid or missing date (accepted formats: YYYY-MM-DD, DD/MM/YYYY).")
+    parsed_date = parse_dates(df["date"])
+    flag(parsed_date.isna(), "date", "Invalid or missing date (e.g. 2025-06-30, 30/06/2025 or 30 Jun 2025).")
     flag(parsed_date.dt.date > today, "date", "Date is in the future.")
 
     # --- product_id
     flag(df["product_id"].fillna("").eq(""), "product_id", "Missing product_id.")
 
     # --- numeric required
-    qty = _num(df["quantity"].str.replace(",", ""), errors="coerce")
-    sales = _num(df["net_sales"].str.replace(",", "").str.replace("RM", "", case=False), errors="coerce")
+    qty = clean_number_series(df["quantity"])
+    sales = clean_number_series(df["net_sales"])
     flag(qty.isna(), "quantity", "Quantity must be a number.")
     flag(sales.isna(), "net_sales", "net_sales must be a number.")
     flag((sales < 0) & (qty >= 0), "net_sales", "Negative net_sales with non-negative quantity.")
@@ -208,7 +204,7 @@ def validate_sales(raw: pd.DataFrame, today: date | None = None) -> ValidationRe
 
     # --- optional
     if "unit_price" in df:
-        up = _num(df["unit_price"].str.replace("RM", "", case=False), errors="coerce")
+        up = clean_number_series(df["unit_price"])
         flag(df["unit_price"].ne("") & (up.isna() | (up < 0)), "unit_price", "unit_price must be a non-negative number.")
         out["unit_price"] = up
     if "discount" in df:
@@ -223,10 +219,10 @@ def validate_sales(raw: pd.DataFrame, today: date | None = None) -> ValidationRe
         flag(pf.isna(), "promotion_flag", "promotion_flag must be 0/1, true/false or yes/no.")
         out["promotion_flag"] = pf
     if "stock_on_hand" in df:
-        soh = _num(df["stock_on_hand"], errors="coerce")
+        soh = clean_number_series(df["stock_on_hand"])
         flag(df["stock_on_hand"].ne("") & soh.isna(), "stock_on_hand", "stock_on_hand must be a number.")
         out["stock_on_hand"] = soh
-    for col in ("transaction_id", "outlet_id", "product_name", "category", "timestamp"):
+    for col in ("transaction_id", "outlet_id", "product_name", "category"):
         if col in df:
             out[col] = df[col].replace("", pd.NA)
     if "outlet_id" not in out:
@@ -252,12 +248,39 @@ def validate_sales(raw: pd.DataFrame, today: date | None = None) -> ValidationRe
 
     valid["date"] = pd.to_datetime(valid["date"]).dt.date if len(valid) else valid["date"]
     valid = valid.sort_values(["date", "product_id"]).reset_index(drop=True)
-    return ValidationResult(valid, issues, total, fatal=False, error_count=n_err, warning_count=n_warn)
+    return ValidationResult(valid, issues, total, fatal=False, error_count=n_err, warning_count=n_warn,
+                            mapping=mapping_info, notes=applied.notes)
 
 
-def validate_sales_csv(content: bytes | BinaryIO, today: date | None = None) -> ValidationResult:
+def validate_sales_csv(
+    content: bytes | BinaryIO,
+    today: date | None = None,
+    columns: dict[str, str] | None = None,
+    source: str = "detected",
+) -> ValidationResult:
+    table = read_sales_file(content)
+    if isinstance(table, ValidationResult):
+        return table
+    return validate_sales_table(table, today=today, columns=columns, source=source)
+
+
+def read_sales_file(content: bytes | BinaryIO) -> RawTable | ValidationResult:
+    """The file as a table of strings, or a fatal result saying why it cannot be read."""
+    if not isinstance(content, (bytes, bytearray)):
+        content = content.read()
     try:
-        raw = read_csv_bytes(content)
-    except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+        return read_table(content)
+    except (ValueError, csv.Error) as exc:
         return ValidationResult(pd.DataFrame(), [Issue("error", f"Could not read CSV: {exc}")], 0, True)
-    return validate_sales(raw, today=today)
+
+
+def validate_sales_table(
+    table: RawTable,
+    today: date | None = None,
+    columns: dict[str, str] | None = None,
+    source: str = "detected",
+) -> ValidationResult:
+    res = validate_sales(table.frame, today=today, columns=columns, lines=table.lines, source=source)
+    if table.skipped_title_lines:
+        res.notes.insert(0, f"Skipped {table.skipped_title_lines} title line(s) above the column names.")
+    return res

@@ -43,6 +43,33 @@ export interface ImportIssue {
   value?: string;
 }
 
+/** Fields a file column can be matched to (backend/app/data/columns.py FIELDS). */
+export type ColumnField =
+  | 'date'
+  | 'product_id'
+  | 'product_name'
+  | 'quantity'
+  | 'net_sales'
+  | 'gross_sales'
+  | 'unit_price'
+  | 'discount'
+  | 'category'
+  | 'outlet_id'
+  | 'transaction_id'
+  | 'promotion_flag'
+  | 'stock_on_hand';
+
+/** How the file's columns were matched: detected, a layout saved from an earlier upload, or chosen by the owner. */
+export interface ColumnInfo {
+  fields: Partial<Record<ColumnField, string>>;
+  confidence: Partial<Record<ColumnField, 'high' | 'low'>>;
+  source: 'detected' | 'saved' | 'owner';
+  headers: string[];
+  unused: string[];
+  /** First filled-in value of each column, keyed by column name. */
+  samples?: Record<string, string>;
+}
+
 export interface ImportSummary {
   ok: boolean;
   fatal: boolean;
@@ -64,6 +91,8 @@ export interface ImportResponse {
   issues: ImportIssue[];
   preview_rows: Record<string, unknown>[];
   training_job: TrainingJob | null;
+  columns?: ColumnInfo | null;
+  notes?: string[];
 }
 
 export interface Kpis {

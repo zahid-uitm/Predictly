@@ -88,3 +88,15 @@ class UnusualPeriod(Base):
     end: Mapped[date] = mapped_column(Date)
     label: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ColumnLayout(Base):
+    """Which column of a POS export is which field, as the owner confirmed it. Matched by the file's set of column
+    names, so the next export from the same POS needs no questions."""
+    __tablename__ = "column_layouts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    signature: Mapped[str] = mapped_column(String(40))
+    columns: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    __table_args__ = (Index("ix_layout_business_signature", "business_id", "signature", unique=True),)

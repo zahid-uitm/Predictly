@@ -78,10 +78,22 @@ export function issueMessage(msg: string): string {
   if (x) return t('iss.more', { n: x[1] });
   x = /^Missing required column\(s\): (.*?)\. Required:/.exec(m);
   if (x) return t('iss.missingCols', { cols: columnList(x[1]) });
-  x = /^Ignoring unrecognised column\(s\): (.*)$/.exec(m);
-  if (x) return t('iss.ignored', { cols: x[1] });
-  x = /^Duplicate column\(s\) after normalisation: \[(.*)\]$/.exec(m);
-  if (x) return t('iss.dupCols', { cols: x[1].replace(/'/g, '') });
+  x = /^(\d+) total line\(s\) skipped/.exec(m);
+  if (x) return t('iss.totals', { n: x[1] });
+  x = /^Column\(s\) not in this file: (.*)\.$/.exec(m);
+  if (x) return t('iss.colGone', { cols: x[1] });
+  if (m === 'The same column was chosen for two fields.') return t('iss.colTwice');
+  return m;
+}
+
+/** What the server worked out about the file (backend/app/data/columns.py and validation.py). */
+export function noteMessage(msg: string): string {
+  const m = msg.trim();
+  if (m.startsWith('No item code column')) return t('note.byName');
+  if (m.startsWith('No net sales column')) return t('note.gross');
+  if (m.startsWith('No sales amount column')) return t('note.qtyPrice');
+  const x = /^Skipped (\d+) title line/.exec(m);
+  if (x) return t('note.titles', { n: x[1] });
   return m;
 }
 

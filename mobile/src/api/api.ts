@@ -10,6 +10,7 @@ import { API_URL } from '@/lib/config';
 import { clearToken } from '@/lib/tokenStorage';
 import { signedOut } from '@/store/authSlice';
 import type {
+  ColumnField,
   Dataset,
   Evaluation,
   Explanation,
@@ -51,8 +52,9 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
   return result;
 };
 
-function csvFormData(file: PickedFile): FormData {
+function csvFormData(file: PickedFile, columns?: ColumnChoice): FormData {
   const form = new FormData();
+  if (columns) form.append('columns', JSON.stringify(columns));
   if (file.file) {
     form.append('file', file.file, file.name); // web
   } else if (file.bytes) {
@@ -65,10 +67,14 @@ function csvFormData(file: PickedFile): FormData {
   return form;
 }
 
+/** Which column of the file the owner chose for each field (null = none). */
+export type ColumnChoice = Partial<Record<ColumnField, string | null>>;
+
 export interface ImportArgs {
   file: PickedFile;
   preview?: boolean;
   mode?: 'replace' | 'append';
+  columns?: ColumnChoice;
 }
 
 export const predictlyApi = createApi({
@@ -95,10 +101,10 @@ export const predictlyApi = createApi({
 
     datasets: b.query<Dataset[], void>({ query: () => '/datasets', providesTags: ['Datasets'] }),
     importDataset: b.mutation<ImportResponse, ImportArgs>({
-      query: ({ file, preview = false, mode = 'replace' }) => ({
+      query: ({ file, preview = false, mode = 'replace', columns }) => ({
         url: `/datasets/import?preview=${preview}&mode=${mode}&train=true`,
         method: 'POST',
-        body: csvFormData(file),
+        body: csvFormData(file, columns),
       }),
       invalidatesTags: (res) => (res?.imported ? ['Sales', 'Datasets', 'Training'] : []),
     }),

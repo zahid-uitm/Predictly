@@ -9,7 +9,7 @@ All endpoints except `/health`, `/auth/register` and `/auth/login` need `Authori
 | POST | `/auth/register` | Create business + owner, returns a token | JSON `{email, password, business_name}`; 409 if the email exists |
 | POST | `/auth/login` | Returns a token | form fields `username` (email), `password` |
 | GET | `/auth/me` | Current user and business | |
-| POST | `/datasets/import` | Validate and import a sales CSV | multipart `file`; `?preview=true` validates only; `mode=replace\|append`; `train=true` queues training |
+| POST | `/datasets/import` | Validate and import a sales CSV from any POS | multipart `file`; optional form field `columns` (JSON `{"date": "Tarikh", ...}`, the owner's choice); `?preview=true` validates only; `mode=replace\|append`; `train=true` queues training. The response's `columns` says which file column became which field (`fields`, `confidence` high/low, `source` detected/saved/owner, `headers`, `unused`, `samples`); `notes` says what was worked out. A successful import remembers the layout for the next file with the same column names |
 | POST | `/datasets/demo` | Replace data with the synthetic demo cafe | flagged as synthetic everywhere |
 | GET | `/datasets` | Import history | |
 | GET | `/analytics/overview` | KPIs, growth vs previous period, daily series | `days` (1–730) or `start`/`end` |

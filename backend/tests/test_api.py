@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 from datetime import date, timedelta
 
@@ -113,6 +114,53 @@ def test_import_fatal_missing_columns(client):
     r = client.post("/datasets/import", headers=h, files={"file": ("s.csv", b"date,qty\n2025-01-01,1\n", "text/csv")})
     assert r.status_code == 422
     assert "Missing required column" in r.json()["issues"][0]["message"]
+
+
+POS_EXPORT = b"""Kopi Corner daily items
+When sold,Product sold today,Qty (pcs) out,Takings
+2025-01-01,Kopi,3,7.50
+2025-01-02,Kopi,4,10.00
+"""
+OWNER_COLUMNS = {"date": "When sold", "product_name": "Product sold today", "quantity": "Qty (pcs) out",
+                 "net_sales": "Takings", "category": None}
+
+
+def test_import_reports_columns_and_remembers_the_owners_choice(client):
+    h = _register(client, "pos@cafe.my")
+    f = lambda: {"file": ("export.csv", POS_EXPORT, "text/csv")}  # noqa: E731
+
+    # The sales column has a name Predictly does not know: the check says so and lists the file's columns.
+    r = client.post("/datasets/import?preview=true", headers=h, files=f())
+    assert r.status_code == 422
+    cols = r.json()["columns"]
+    assert cols["source"] == "detected" and "net_sales" not in cols["fields"]
+    assert cols["headers"] == ["When sold", "Product sold today", "Qty (pcs) out", "Takings"]
+    assert cols["confidence"]["quantity"] == "low"
+
+    # The owner picks it, checks again, then uploads.
+    picked = {"columns": json.dumps(OWNER_COLUMNS)}
+    r = client.post("/datasets/import?preview=true", headers=h, files=f(), data=picked)
+    assert r.status_code == 200 and r.json()["columns"]["source"] == "owner"
+    assert r.json()["summary"]["valid_rows"] == 2
+    r = client.post("/datasets/import?train=false", headers=h, files=f(), data=picked)
+    assert r.status_code == 200 and r.json()["imported"]
+
+    # The next export from the same POS is recognised straight away.
+    r = client.post("/datasets/import?preview=true", headers=h, files=f())
+    assert r.status_code == 200
+    assert r.json()["columns"]["source"] == "saved"
+    assert r.json()["columns"]["fields"]["net_sales"] == "Takings"
+
+    # Another business does not see it.
+    other = _register(client, "pos2@cafe.my")
+    assert client.post("/datasets/import?preview=true", headers=other, files=f()).status_code == 422
+
+
+def test_import_rejects_malformed_column_choice(client):
+    h = _register(client, "badcols@cafe.my")
+    r = client.post("/datasets/import?preview=true", headers=h, files={"file": ("s.csv", POS_EXPORT, "text/csv")},
+                    data={"columns": "not json"})
+    assert r.status_code == 400
 
 
 def test_append_overlap_rejected(client, owner, sales_df):

@@ -331,3 +331,107 @@ def test_aspects_are_summarised_and_filterable(client):
     assert client.get("/reviews?aspect=parking", headers=h).status_code == 422
     assert client.delete("/reviews", headers=h).json() == {"deleted": 3}
     assert client.get("/reviews/summary", headers=h).json()["aspects"] == []
+
+
+# ---------------------------------------------------------------- reviews and sales
+def _products(*names):
+    import pandas as pd
+    return pd.DataFrame({"product_id": [f"P{i}" for i in range(len(names))], "product_name": list(names)})
+
+
+def test_menu_items_are_found_by_their_names_and_short_forms():
+    from app.ml.review_sales import MenuMatcher
+    m = MenuMatcher.build(_products("Nasi Lemak Ayam", "Nasi Lemak Biasa", "Teh Tarik", "Teh Tarik Ais", "Iced Milo",
+                                    "Mee Goreng Mamak", "Latte", "Iced Latte", "Air"))
+    found = lambda t: [m.display[p] for p, _ in m.find(t)]
+    assert found("Nasi lemak sedap gila") == ["Nasi Lemak"]                  # both nasi lemak products
+    assert m.phrases["nasi lemak"] == ["P0", "P1"] and m.phrases["teh tarik"] == ["P2", "P3"]
+    assert found("Milo ais sedap") == ["Iced Milo"]                          # "iced" dropped from the name
+    assert found("Mee goreng mamak best") == ["Mee Goreng Mamak"]
+    assert found("Mee goreng pun ok") == ["Mee Goreng Mamak"]
+    assert found("latte pahit") == ["Latte"]
+    assert found("Teh tarik kaw tapi nasi lemak ayam keras") == ["Teh Tarik", "Nasi Lemak Ayam"]
+    assert found("Tempat best") == []                                        # "Air" is too short to look for
+
+
+def test_menu_mentions_with_feeling_and_sales():
+    import pandas as pd
+    days = pd.date_range("2026-10-15", "2026-12-09").date
+    sales = pd.DataFrame([{"date": d, "product_id": pid, "product_name": name,
+                           "net_sales": (100.0 if d > date(2026, 11, 11) else 80.0) if pid == "P0" else 50.0}
+                          for d in days for pid, name in [("P0", "Nasi Lemak Ayam"), ("P1", "Roti Canai")]])
+    reviews = pd.DataFrame({"id": [1, 2, 3, 4], "review_date": [date(2026, 12, 1)] * 4,
+                            "text": ["Nasi lemak sedap", "Roti canai keras, nasi lemak ok", "Roti canai liat",
+                                     "Datang lagi"],
+                            "polarity": [0.9, -0.2, -0.5, 0.5]})
+    items = {i["item"]: i for i in menu_mentions_for(reviews, sales)}
+    assert set(items) == {"Nasi Lemak Ayam", "Roti Canai"}
+    n = items["Nasi Lemak Ayam"]
+    assert n["mentions"] == 2 and n["positive"] == 2 and n["rank"] == 1 and n["products_total"] == 2
+    assert n["sales_change"] == 25.0 and n["sales_28d"] == 2800.0         # 28 x 100 against 28 x 80
+    cake = {"date": date(2026, 12, 1), "product_id": "P9", "product_name": "Burnt Cheesecake", "net_sales": 10.0}
+    more = menu_mentions_for(pd.DataFrame({"id": [9], "review_date": [date(2026, 12, 1)],
+                                           "text": ["Burnt cheesecake sedap"], "polarity": [None]}),
+                             pd.concat([sales, pd.DataFrame([cake])]))
+    assert more[0]["item"] == "Burnt Cheesecake" and more[0]["positive"] == 1    # "burnt" is its name here
+    r = items["Roti Canai"]
+    assert r["negative"] == 2 and r["example_bad"] in ("Roti canai keras", "Roti canai liat")
+    assert r["sales_change"] == 0.0 and r["rank"] == 2
+
+
+def menu_mentions_for(reviews, sales):
+    from app.ml.review_sales import menu_mentions
+    return menu_mentions(reviews, sales)
+
+
+def _weeks(n, mood, effect=0.3, seed=1):
+    """n weeks of reviews (from week 4) whose mood sets the sales level of the week after; other weeks sell 1000."""
+    import numpy as np
+    import pandas as pd
+    from datetime import timedelta
+    rng = np.random.default_rng(seed)
+    start = date(2026, 1, 5)                                     # a Monday
+    pol = [mood(i, rng) for i in range(n)]
+    level = {i + 5: 1000 * (1 + effect * p) for i, p in enumerate(pol)}
+    sales = [{"date": start + timedelta(days=7 * w + d), "net_sales": level.get(w, 1000) / 7}
+             for w in range(n + 6) for d in range(7)]
+    reviews = [{"review_date": start + timedelta(days=7 * (i + 4) + k), "polarity": p, "label": sm.label_for(p)}
+               for i, p in enumerate(pol) for k in range(3)]
+    return pd.DataFrame(reviews), pd.DataFrame(sales)
+
+
+def test_weekly_mood_is_compared_with_sales_the_week_after():
+    from app.ml.review_sales import weekly_link
+    reviews, sales = _weeks(16, lambda i, rng: float(rng.uniform(-1, 1)))
+    res = weekly_link(reviews, sales)
+    assert res["weeks_compared"] >= 8
+    link = res["link"]
+    assert link["r"] > 0.6 and link["strength"] == "strong" and link["direction"] == "together"
+    assert link["p_value"] < 0.05
+    assert link["after_complaints"] < link["after_others"]
+    assert res["weeks"][0]["reviews"] == 3 and "sales_vs_usual" in res["weeks"][0]
+
+
+def test_no_conclusion_from_too_few_weeks_or_no_link():
+    from app.ml.review_sales import MIN_WEEKS, weekly_link
+    reviews, sales = _weeks(5, lambda i, rng: float(rng.uniform(-1, 1)))
+    res = weekly_link(reviews, sales)
+    assert res["link"] is None and res["weeks_compared"] < MIN_WEEKS and res["weeks"]
+    reviews, sales = _weeks(16, lambda i, rng: float(rng.uniform(-1, 1)), effect=0.0)
+    assert weekly_link(reviews, sales)["link"] is None           # sales never change: nothing to compare
+    import pandas as pd
+    assert weekly_link(pd.DataFrame(columns=["review_date", "polarity", "label"]), sales)["link"] is None
+
+
+def test_sales_link_endpoint(client):
+    h = _register(client, "link@cafe.my")
+    assert client.get("/reviews/sales-link", headers=h).json()["has_sales"] is False
+    sales = b"date,item,qty,sales\n2026-11-25,Nasi Lemak Ayam,10,85.00\n2026-11-30,Teh Tarik,20,50.00\n"
+    assert client.post("/datasets/import?train=false", headers=h,
+                       files={"file": ("s.csv", sales, "text/csv")}).status_code == 200
+    _upload(client, h, GOOGLE_EXPORT)
+    body = client.get("/reviews/sales-link", headers=h).json()
+    assert body["has_sales"] and body["link"] is None and body["min_weeks"] == 8
+    items = {i["item"]: i for i in body["items"]}
+    assert set(items) == {"Nasi Lemak Ayam", "Teh Tarik"}          # one nasi lemak product: shown by its name
+    assert items["Nasi Lemak Ayam"]["positive"] == 1 and items["Teh Tarik"]["mentions"] == 1

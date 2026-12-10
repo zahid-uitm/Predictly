@@ -29,6 +29,7 @@ import type {
   ReviewSummary,
   Sentiment,
   Aspect,
+  ReviewSalesLink,
   SalesDrivers,
   SalesTrend,
   TokenResponse,
@@ -188,6 +189,7 @@ export const predictlyApi = createApi({
       }),
       invalidatesTags: (res) => (res?.imported ? ['Reviews'] : []),
     }),
+    reviewSalesLink: b.query<ReviewSalesLink, void>({ query: () => '/reviews/sales-link', providesTags: ['Reviews', 'Sales'] }),
     analyseReviews: b.mutation<{ started: boolean }, void>({
       query: () => ({ url: '/reviews/analyse', method: 'POST' }),
       invalidatesTags: ['Reviews'],
@@ -229,4 +231,5 @@ export const {
   useImportReviewsMutation,
   useClearReviewsMutation,
   useAnalyseReviewsMutation,
+  useReviewSalesLinkQuery,
 } = predictlyApi;

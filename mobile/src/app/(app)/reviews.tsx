@@ -13,6 +13,7 @@ import type { Aspect, AspectSummary, PickedFile, Review, ReviewImportResponse, R
 import { type Choice, ColumnCheck, REVIEW_COLUMNS, sameChoice } from '@/components/ColumnCheck';
 import { ChipChoice, GrowBar, IconBubble, Pill, TipRow, type Tone } from '@/components/friendly';
 import { Banner, Button, Card, Screen, styles } from '@/components/ui';
+import { ReviewsSales } from '@/components/ReviewsSales';
 import { DropZone, IssueList, StatTile, reportFromError } from '@/components/upload';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
@@ -89,6 +90,8 @@ export default function ReviewsScreen() {
           }}
         />
       ) : null}
+
+      {total > 0 ? <ReviewsSales /> : null}
 
       {total > 0 && list.data ? (
         <Card title={aspect ? t('asp.about', { aspect: t(`asp.${aspect}`) }) : t('rev.latest')}>

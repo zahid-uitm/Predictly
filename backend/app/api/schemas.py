@@ -105,6 +105,18 @@ class ReviewList(BaseModel):
     items: list[ReviewOut]
 
 
+class ReviewSalesLink(BaseModel):
+    has_sales: bool
+    items: list[dict]          # menu items named in reviews: [{item, products, mentions, positive, neutral, negative,
+                               #   avg_polarity, sales_28d, sales_change (%), rank, products_total, example_good,
+                               #   example_bad}]
+    weeks: list[dict]          # last 26 weeks with reviews: [{week, reviews, avg_polarity, negative, sales,
+                               #   sales_vs_usual (%)}]
+    link: dict | None          # {r, p_value, strength, direction, complaint_weeks, after_complaints, after_others}
+    weeks_compared: int
+    min_weeks: int
+
+
 class ReviewSummary(BaseModel):
     total: int
     with_text: int

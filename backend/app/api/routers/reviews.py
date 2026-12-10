@@ -4,22 +4,26 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
+import pandas as pd
+
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.api.schemas import ReviewImportResponse, ReviewList, ReviewOut, ReviewSummary
+from app.api.schemas import ReviewImportResponse, ReviewList, ReviewOut, ReviewSalesLink, ReviewSummary
 from app.core.config import get_settings
 from app.data.columns import signature
 from app.data.reviews import REVIEW_FIELDS, ReviewCheck, check_reviews
 from app.data.validation import ValidationResult, read_sales_file
 from app.db.models import Review, ReviewAspect, ReviewSentiment, User
+from app.ml import review_sales
 from app.ml.aspects import ASPECTS
-from app.services import review_sentiment
 from app.db.session import get_db
+from app.services import review_sentiment
 from app.services.column_layouts import owner_columns, save_columns, saved_columns
+from app.services.sales_repo import load_sales
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 MAX_ISSUES_RETURNED = 200
@@ -208,6 +212,24 @@ def _sentiment(db: Session, background: BackgroundTasks, business_id: int, rows:
     return {"positive": labels.get("positive", 0), "neutral": labels.get("neutral", 0),
             "negative": labels.get("negative", 0), "avg_polarity": avg([r.polarity for r in rows]),
             "model": review_sentiment.VERSION, **state}
+
+
+@router.get("/sales-link", response_model=ReviewSalesLink)
+def sales_link(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Menu items customers mention with how they sell, and weekly review mood against sales
+    (see app/ml/review_sales.py)."""
+    sales = load_sales(db, user.business_id)
+    rows = db.execute(select(Review.id, Review.review_date, Review.text, ReviewSentiment.polarity,
+                             ReviewSentiment.label)
+                      .outerjoin(ReviewSentiment, ReviewSentiment.review_id == Review.id)
+                      .where(Review.business_id == user.business_id)).all()
+    reviews = pd.DataFrame(rows, columns=["id", "review_date", "text", "polarity", "label"])
+    if sales.empty:
+        return ReviewSalesLink(has_sales=False, items=[], weeks=[], link=None, weeks_compared=0,
+                               min_weeks=review_sales.MIN_WEEKS)
+    reviews["polarity"] = pd.to_numeric(reviews["polarity"])
+    weekly = review_sales.weekly_link(reviews, sales)
+    return ReviewSalesLink(has_sales=True, items=review_sales.menu_mentions(reviews, sales), **weekly)
 
 
 @router.post("/analyse")

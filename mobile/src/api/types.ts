@@ -463,6 +463,39 @@ export interface ReviewList {
   items: Review[];
 }
 
+export interface MenuMention {
+  item: string;
+  products: number;
+  mentions: number;
+  positive: number;
+  neutral: number;
+  negative: number;
+  avg_polarity: number | null;
+  sales_28d: number;
+  sales_change: number | null;
+  rank: number | null;
+  products_total: number;
+  example_good: string | null;
+  example_bad: string | null;
+}
+
+export interface ReviewSalesLink {
+  has_sales: boolean;
+  items: MenuMention[];
+  weeks: { week: string; reviews: number; avg_polarity: number; negative: number; sales: number | null; sales_vs_usual: number | null }[];
+  link: {
+    r: number;
+    p_value: number;
+    strength: 'none' | 'weak' | 'moderate' | 'strong';
+    direction: 'together' | 'opposite';
+    complaint_weeks: number;
+    after_complaints: number | null;
+    after_others: number | null;
+  } | null;
+  weeks_compared: number;
+  min_weeks: number;
+}
+
 export interface ReviewSummary {
   total: number;
   with_text: number;

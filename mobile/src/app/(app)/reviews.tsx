@@ -1,16 +1,17 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, RefreshControl, Text, View } from 'react-native';
 
 import {
+  useAnalyseReviewsMutation,
   useClearReviewsMutation,
   useImportReviewsMutation,
   useReviewSummaryQuery,
   useReviewsQuery,
 } from '@/api/api';
-import type { PickedFile, Review, ReviewImportResponse, ReviewSummary } from '@/api/types';
+import type { PickedFile, Review, ReviewImportResponse, ReviewSummary, Sentiment } from '@/api/types';
 import { type Choice, ColumnCheck, REVIEW_COLUMNS, sameChoice } from '@/components/ColumnCheck';
-import { GrowBar, IconBubble, Pill, TipRow } from '@/components/friendly';
+import { ChipChoice, GrowBar, IconBubble, Pill, TipRow, type Tone } from '@/components/friendly';
 import { Banner, Button, Card, Screen, styles } from '@/components/ui';
 import { DropZone, IssueList, StatTile, reportFromError } from '@/components/upload';
 import { colors, radius, space } from '@/constants/theme';
@@ -22,14 +23,32 @@ import { noteMessage } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
 const PAGE = 20;
+type Mood = Sentiment | 'all';
+const MOOD: Record<Sentiment, { icon: 'smile' | 'meh' | 'frown'; tone: Tone }> = {
+  positive: { icon: 'smile', tone: 'success' },
+  neutral: { icon: 'meh', tone: 'muted' },
+  negative: { icon: 'frown', tone: 'warning' },   // amber, not red, as elsewhere in the app
+};
 
 /** Customer reviews: upload them from any platform or feedback form, see how customers rate the business. */
 export default function ReviewsScreen() {
   useTheme();
   const { t } = useI18n();
-  const summary = useReviewSummaryQuery();
+  const [reading, setReading] = useState(false);
+  // While reviews are being read, ask again every few seconds until they are done.
+  const summary = useReviewSummaryQuery(undefined, { pollingInterval: reading ? 3000 : 0 });
+  const feel = summary.data?.sentiment;
+  const busy = Boolean(feel && (feel.running || (feel.pending > 0 && !feel.error)));
   const [limit, setLimit] = useState(PAGE);
-  const list = useReviewsQuery({ limit });
+  const [mood, setMood] = useState<Mood>('all');
+  const list = useReviewsQuery({ limit, sentiment: mood === 'all' ? undefined : mood });
+  if (busy !== reading) setReading(busy);
+  const { refetch } = list;
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) void refetch();     // reading finished: show each review's mood
+    wasBusy.current = busy;
+  }, [busy, refetch]);
   const total = summary.data?.total ?? 0;
 
   return (
@@ -48,11 +67,26 @@ export default function ReviewsScreen() {
     >
       {summary.error ? <Banner tone="error">{errorMessage(summary.error)}</Banner> : null}
       {summary.data && total > 0 ? <Overview s={summary.data} /> : null}
+      {summary.data && total > 0 ? <Feelings s={summary.data} /> : null}
 
       <AddReviews hasReviews={total > 0} />
 
       {total > 0 && list.data ? (
         <Card title={t('rev.latest')}>
+          <ChipChoice<Mood>
+            value={mood}
+            onChange={(m) => {
+              setMood(m);
+              setLimit(PAGE);
+            }}
+            options={[
+              { value: 'all', label: t('feel.all'), icon: 'list' },
+              { value: 'positive', label: t('feel.positive'), icon: 'smile' },
+              { value: 'neutral', label: t('feel.neutral'), icon: 'meh' },
+              { value: 'negative', label: t('feel.negative'), icon: 'frown' },
+            ]}
+          />
+          {list.data.items.length === 0 ? <Text style={styles.muted}>{t('feel.noneOfThese')}</Text> : null}
           {list.data.items.map((r, i) => (
             <ReviewRow key={r.id} r={r} first={i === 0} />
           ))}
@@ -125,6 +159,60 @@ function Overview({ s }: { s: ReviewSummary }) {
           ))}
         </View>
       ) : null}
+    </Card>
+  );
+}
+
+/** How customers feel: the share of positive, neutral and negative reviews, and whether they are still being read. */
+function Feelings({ s }: { s: ReviewSummary }) {
+  useTheme();
+  const { t } = useI18n();
+  const [retry, retrying] = useAnalyseReviewsMutation();
+  const f = s.sentiment;
+  const read = f.positive + f.neutral + f.negative;
+  const pct = (n: number) => (read ? Math.round((n / read) * 100) : 0);
+  const parts: { key: Sentiment; n: number; color: string }[] = [
+    { key: 'positive', n: f.positive, color: colors.success },
+    { key: 'neutral', n: f.neutral, color: colors.barMuted },
+    { key: 'negative', n: f.negative, color: colors.warning },
+  ];
+  return (
+    <Card title={t('feel.title')}>
+      {read > 0 ? (
+        <FadeIn style={{ gap: space.md }}>
+          <View style={{ flexDirection: 'row', height: 12, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.track }}>
+            {parts.map((p) => (p.n > 0 ? <View key={p.key} style={{ flex: p.n, backgroundColor: p.color }} /> : null))}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            {parts.map((p) => (
+              <Pill
+                key={p.key}
+                icon={MOOD[p.key].icon}
+                tone={MOOD[p.key].tone}
+                text={`${t(`feel.${p.key}`)} ${pct(p.n)}% · ${formatNumber(p.n)}`}
+              />
+            ))}
+          </View>
+          <Text style={styles.body}>{t(f.negative > f.positive ? 'feel.mostlyBad' : pct(f.positive) >= 60 ? 'feel.mostlyGood' : 'feel.mixed')}</Text>
+        </FadeIn>
+      ) : null}
+
+      {f.running || (f.pending > 0 && !f.error) ? (
+        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={[styles.muted, { flex: 1 }]}>{t('feel.reading', { n: formatNumber(f.pending) })}</Text>
+        </View>
+      ) : f.error ? (
+        <View style={{ gap: space.sm }}>
+          <Banner tone="warning">{f.stars_only > 0 ? t('feel.starsOnly') : t('feel.failed')}</Banner>
+          <Button label={t('feel.retry')} variant="secondary" onPress={() => void retry()} loading={retrying.isLoading} />
+        </View>
+      ) : null}
+
+      <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+        <Feather name="info" size={15} color={colors.muted} style={{ marginTop: 2 }} />
+        <Text style={[styles.muted, { flex: 1 }]}>{t('feel.how')}</Text>
+      </View>
     </Card>
   );
 }
@@ -284,6 +372,7 @@ function ReviewRow({ r, first }: { r: Review; first: boolean }) {
         {r.rating != null ? <Stars rating={r.rating} size={14} /> : null}
         <Text style={styles.muted}>{formatDate(r.review_date)}</Text>
         <Pill text={sourceName(r.source, t('rev.uploaded'))} />
+        {r.sentiment ? <Pill icon={MOOD[r.sentiment].icon} tone={MOOD[r.sentiment].tone} text={t(`feel.${r.sentiment}`)} /> : null}
       </View>
       {r.text ? (
         <Text style={[styles.body, { lineHeight: 21 }]} numberOfLines={5}>

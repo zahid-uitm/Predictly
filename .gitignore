@@ -33,3 +33,7 @@ Thumbs.db
 
 # Local PostgreSQL for tests (pgserver)
 .pgtest/
+
+# Downloaded sentiment model
+backend/data/models/
+backend/reports/sentiment.wrong.csv

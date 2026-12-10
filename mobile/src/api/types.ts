@@ -423,6 +423,24 @@ export interface Review {
   rating: number | null;
   text: string | null;
   source: string;
+  sentiment?: Sentiment | null;
+  polarity?: number | null;
+  sentiment_method?: 'text' | 'stars' | 'blend' | null;
+}
+
+export type Sentiment = 'positive' | 'neutral' | 'negative';
+
+export interface SentimentState {
+  positive: number;
+  neutral: number;
+  negative: number;
+  avg_polarity: number | null;
+  analysed: number;
+  stars_only: number;
+  pending: number;
+  running: boolean;
+  error: string | null;
+  model: string;
 }
 
 export interface ReviewList {
@@ -439,5 +457,14 @@ export interface ReviewSummary {
   date_max: string | null;
   stars: Record<string, number>;
   by_source: { source: string; count: number; avg_rating: number | null }[];
-  monthly: { month: string; count: number; avg_rating: number | null }[];
+  monthly: {
+    month: string;
+    count: number;
+    avg_rating: number | null;
+    positive: number;
+    neutral: number;
+    negative: number;
+    avg_polarity: number | null;
+  }[];
+  sentiment: SentimentState;
 }

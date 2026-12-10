@@ -89,12 +89,14 @@ class ReviewImportResponse(BaseModel):
 
 
 class ReviewOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
     id: int
     review_date: date
     rating: float | None
     text: str | None
     source: str
+    sentiment: str | None = None       # negative, neutral, positive (None until read)
+    polarity: float | None = None      # -1 .. +1
+    sentiment_method: str | None = None  # text, stars, blend
 
 
 class ReviewList(BaseModel):
@@ -111,4 +113,7 @@ class ReviewSummary(BaseModel):
     date_max: date | None
     stars: dict[int, int]              # 1..5 -> how many reviews (ratings rounded to whole stars)
     by_source: list[dict]              # [{source, count, avg_rating}]
-    monthly: list[dict]                # last 12 months with reviews: [{month: "2026-11", count, avg_rating}]
+    monthly: list[dict]                # last 12 months with reviews: [{month, count, avg_rating, positive, neutral,
+                                       #   negative, avg_polarity}]
+    sentiment: dict                    # {positive, neutral, negative, avg_polarity, analysed, stars_only, pending,
+                                       #   running, error, model}

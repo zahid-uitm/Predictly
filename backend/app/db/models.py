@@ -119,3 +119,17 @@ class Review(Base):
         Index("ix_reviews_business_key", "business_id", "dedupe_key", unique=True),
         Index("ix_reviews_business_date", "business_id", "review_date"),
     )
+
+
+class ReviewSentiment(Base):
+    """How positive or negative a review is, as worked out by app/ml/sentiment.py. One row per review; ``version``
+    says which model and slang list produced it, so reviews are read again when either changes."""
+    __tablename__ = "review_sentiments"
+    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(10))               # negative, neutral, positive
+    polarity: Mapped[float] = mapped_column(Float)               # -1 .. +1
+    confidence: Mapped[float | None] = mapped_column(Float)      # the text model's top probability
+    method: Mapped[str] = mapped_column(String(10))              # text, stars, blend
+    version: Mapped[str] = mapped_column(String(60))
+    analysed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

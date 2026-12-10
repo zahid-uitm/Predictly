@@ -27,6 +27,7 @@ import type {
   ReviewImportResponse,
   ReviewList,
   ReviewSummary,
+  Sentiment,
   SalesDrivers,
   SalesTrend,
   TokenResponse,
@@ -173,8 +174,8 @@ export const predictlyApi = createApi({
     }),
 
     reviewSummary: b.query<ReviewSummary, void>({ query: () => '/reviews/summary', providesTags: ['Reviews'] }),
-    reviews: b.query<ReviewList, { limit: number }>({
-      query: ({ limit }) => `/reviews?limit=${limit}`,
+    reviews: b.query<ReviewList, { limit: number; sentiment?: Sentiment }>({
+      query: ({ limit, sentiment }) => `/reviews?limit=${limit}${sentiment ? `&sentiment=${sentiment}` : ''}`,
       providesTags: ['Reviews'],
     }),
     importReviews: b.mutation<ReviewImportResponse, ReviewImportArgs>({
@@ -184,6 +185,10 @@ export const predictlyApi = createApi({
         body: csvFormData(file, columns),
       }),
       invalidatesTags: (res) => (res?.imported ? ['Reviews'] : []),
+    }),
+    analyseReviews: b.mutation<{ started: boolean }, void>({
+      query: () => ({ url: '/reviews/analyse', method: 'POST' }),
+      invalidatesTags: ['Reviews'],
     }),
     clearReviews: b.mutation<{ deleted: number }, void>({
       query: () => ({ url: '/reviews', method: 'DELETE' }),
@@ -221,4 +226,5 @@ export const {
   useReviewsQuery,
   useImportReviewsMutation,
   useClearReviewsMutation,
+  useAnalyseReviewsMutation,
 } = predictlyApi;

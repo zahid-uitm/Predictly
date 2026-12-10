@@ -13,8 +13,28 @@ from app.core.config import get_settings
 from app.data.columns import read_table
 from app.data.reviews import check_reviews, ratings
 from app.db.session import reset_engine
+from app.ml import sentiment as sm
+from app.services import review_sentiment
 
 TODAY = date(2026, 12, 10)
+
+
+class FakeModel:
+    """Stands in for the ONNX model in tests: reads a few words, like a tiny sentiment model would."""
+    GOOD, BAD = ("sedap", "terbaik", "good", "mesra"), ("slow", "lambat", "kotor", "tak sedap", "kecewa")
+
+    def __init__(self):
+        self.seen: list[str] = []
+
+    def probabilities(self, texts):
+        import numpy as np
+        self.seen += texts
+        rows = []
+        for t in texts:
+            t = t.lower()
+            bad, good = any(w in t for w in self.BAD), any(w in t for w in self.GOOD) and "tak sedap" not in t
+            rows.append([0.8, 0.1, 0.1] if bad else [0.1, 0.1, 0.8] if good else [0.2, 0.6, 0.2])
+        return np.array(rows)
 
 GOOGLE_EXPORT = b"""author_title,review_id,review_rating,review_datetime_utc,review_text
 Ali B,Ch1,5,12/01/2026 03:12:45,"Nasi lemak sedap gila, sambal power!"
@@ -100,13 +120,18 @@ def client(tmp_path_factory):
     db_url = os.environ.get("PREDICTLY_TEST_DATABASE_URL") or f"sqlite:///{(tmp / 'test.db').as_posix()}"
     mp.setenv("PREDICTLY_DATABASE_URL", db_url)
     mp.setenv("PREDICTLY_ARTIFACTS_DIR", str(tmp / "artifacts"))
+    mp.setenv("PREDICTLY_DATA_DIR", str(tmp / "files"))
     get_settings.cache_clear()
     reset_engine()
     _drop_all()
+    sm.set_model(FakeModel())
+    review_sentiment.reset()
     from app.main import create_app
 
     with TestClient(create_app()) as c:
         yield c
+    sm.set_model(None)
+    review_sentiment.reset()
     _drop_all()
     reset_engine()
     get_settings.cache_clear()
@@ -146,7 +171,8 @@ def test_import_stores_each_review_once_and_summarises(client):
     listed = client.get("/reviews?limit=2", headers=h).json()
     assert listed["total"] == 3 and len(listed["items"]) == 2
     assert listed["items"][0]["review_date"] == "2026-12-01"               # newest first
-    assert set(listed["items"][0]) == {"id", "review_date", "rating", "text", "source"}
+    assert set(listed["items"][0]) == {"id", "review_date", "rating", "text", "source", "sentiment", "polarity",
+                                       "sentiment_method"}
 
     s = client.get("/reviews/summary", headers=h).json()
     assert s["total"] == 3 and s["with_text"] == 2 and s["avg_rating"] == 3.67
@@ -182,3 +208,59 @@ def test_sales_and_review_layouts_do_not_mix(client):
     # The same column names as a review file are matched for reviews, not from the saved sales layout.
     r = _upload(client, h, sales, preview=True)
     assert r.json()["columns"]["source"] == "detected"
+
+
+# ---------------------------------------------------------------- sentiment
+def test_slang_is_expanded_before_the_model_reads_it():
+    assert sm.expand_slang("x sedap lgsg, lmbt siot!!") == "tak sedap langsung, lambat sangat!!"
+    assert sm.expand_slang("Sedappp gila. Tq") == "Sedap sangat. thank you"
+    assert sm.expand_slang("2x order, xbox") == "2x order, xbox"          # only whole words change
+
+
+def test_text_stars_and_blend():
+    m = FakeModel()
+    texts, stars = ["Sedap, staff mesra", "Lambat sangat", None, "Sedap tapi lambat"], [5, 4, 2, None]
+    blend = sm.analyse(texts, stars, m)
+    assert [s.label for s in blend] == ["positive", "neutral", "negative", "negative"]
+    assert [s.method for s in blend] == ["blend", "blend", "stars", "text"]
+    assert blend[0].polarity == 0.85 and blend[1].polarity == -0.1     # (0.7 + 1) / 2 and (-0.7 + 0.5) / 2
+    assert [s.label for s in sm.analyse(texts, stars, m, method="stars")[:3]] == ["positive", "positive", "negative"]
+    assert sm.analyse(["Sedap"], [None], None) == [None]                 # no model, no stars: nothing to read
+    assert sm.analyse(["x sedap"], [None], m)[0].label == "negative"     # "x sedap" means not tasty
+    assert sm.analyse(["x sedap"], [None], m, slang=False)[0].label == "positive"
+
+
+def test_sentiment_is_read_after_upload_and_can_be_filtered(client):
+    h = _register(client, "feelings@cafe.my")
+    assert _upload(client, h, GOOGLE_EXPORT).json()["added"] == 3
+    items = {i["text"]: i for i in client.get("/reviews", headers=h).json()["items"]}
+    assert items["Nasi lemak sedap gila, sambal power!"]["sentiment"] == "positive"
+    slow = items["Waited 40 minutes for teh tarik. Service very slow."]
+    assert slow["sentiment"] == "negative" and slow["sentiment_method"] == "blend"
+    assert items[None]["sentiment_method"] == "stars" and items[None]["sentiment"] == "positive"
+
+    s = client.get("/reviews/summary", headers=h).json()["sentiment"]
+    assert (s["positive"], s["neutral"], s["negative"]) == (2, 0, 1)
+    assert s["pending"] == 0 and s["analysed"] == 3 and s["model"] == sm.VERSION
+    bad = client.get("/reviews?sentiment=negative", headers=h).json()
+    assert bad["total"] == 1 and bad["items"][0]["text"].startswith("Waited")
+    assert client.get("/reviews?sentiment=angry", headers=h).status_code == 422
+
+
+def test_without_the_model_stars_are_read_and_text_waits(client):
+    h = _register(client, "offline@cafe.my")
+    sm.set_model(None)
+    real = sm.OnnxSentiment
+    sm.OnnxSentiment = lambda folder: (_ for _ in ()).throw(sm.SentimentUnavailable("no internet"))
+    try:
+        _upload(client, h, FEEDBACK_FORM)
+        s = client.get("/reviews/summary", headers=h).json()["sentiment"]
+        assert s["stars_only"] == 2 and s["pending"] == 2 and "no internet" in s["error"] and not s["running"]
+    finally:
+        sm.OnnxSentiment = real
+        sm.set_model(FakeModel())
+    r = client.post("/reviews/analyse", headers=h).json()       # model back: read them again with the text
+    assert r["started"]
+    s = client.get("/reviews/summary", headers=h).json()["sentiment"]
+    assert s["pending"] == 0 and s["stars_only"] == 0 and s["error"] is None
+    assert (s["positive"], s["negative"]) == (1, 1)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -15,7 +15,9 @@ from app.core.config import get_settings
 from app.data.columns import signature
 from app.data.reviews import REVIEW_FIELDS, ReviewCheck, check_reviews
 from app.data.validation import ValidationResult, read_sales_file
-from app.db.models import Review, User
+from app.db.models import Review, ReviewSentiment, User
+from app.ml import sentiment as sm
+from app.services import review_sentiment
 from app.db.session import get_db
 from app.services.column_layouts import owner_columns, save_columns, saved_columns
 
@@ -58,6 +60,7 @@ def _store(db: Session, business_id: int, check: ReviewCheck) -> tuple[int, int]
 
 @router.post("/import", response_model=ReviewImportResponse)
 async def import_reviews(
+    background: BackgroundTasks,
     file: UploadFile = File(..., description="Reviews CSV from any platform or feedback form"),
     columns: str | None = Form(None, description='Owner\'s choice of columns as JSON, e.g. {"text": "Ulasan"}'),
     preview: bool = Query(False, description="Check and preview only; do not store"),
@@ -94,6 +97,8 @@ async def import_reviews(
     save_columns(db, user.business_id, sig, check.mapping["fields"])
     db.commit()
     body.imported = True
+    if body.added:
+        review_sentiment.start(background, user.business_id, retry=True)   # read the new reviews' sentiment
     return body
 
 
@@ -101,20 +106,32 @@ async def import_reviews(
 def list_reviews(
     limit: int = Query(20, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    sentiment: str | None = Query(None, pattern="^(positive|neutral|negative)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Newest first."""
-    where = Review.business_id == user.business_id
-    total = db.execute(select(func.count()).select_from(Review).where(where)).scalar_one()
-    rows = db.execute(select(Review).where(where).order_by(Review.review_date.desc(), Review.id.desc())
-                      .limit(limit).offset(offset)).scalars().all()
-    return ReviewList(total=total, items=[ReviewOut.model_validate(r) for r in rows])
+    """Newest first, optionally only positive, neutral or negative ones."""
+    q = (select(Review, ReviewSentiment)
+         .outerjoin(ReviewSentiment, ReviewSentiment.review_id == Review.id)
+         .where(Review.business_id == user.business_id))
+    if sentiment:
+        q = q.where(ReviewSentiment.label == sentiment)
+    total = db.execute(select(func.count()).select_from(q.subquery())).scalar_one()
+    rows = db.execute(q.order_by(Review.review_date.desc(), Review.id.desc()).limit(limit).offset(offset)).all()
+    return ReviewList(total=total, items=[
+        ReviewOut(id=r.id, review_date=r.review_date, rating=r.rating, text=r.text, source=r.source,
+                  sentiment=s.label if s else None, polarity=s.polarity if s else None,
+                  sentiment_method=s.method if s else None)
+        for r, s in rows])
 
 
 @router.get("/summary", response_model=ReviewSummary)
-def review_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.execute(select(Review.review_date, Review.rating, Review.source, Review.text)
+def review_summary(
+    background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    rows = db.execute(select(Review.review_date, Review.rating, Review.source, Review.text, ReviewSentiment.label,
+                             ReviewSentiment.polarity)
+                      .outerjoin(ReviewSentiment, ReviewSentiment.review_id == Review.id)
                       .where(Review.business_id == user.business_id)).all()
     rated = [r.rating for r in rows if r.rating is not None]
     stars = Counter(min(5, max(1, int(r + 0.5))) for r in rated)
@@ -122,7 +139,7 @@ def review_summary(user: User = Depends(get_current_user), db: Session = Depends
     months: dict[str, list] = defaultdict(list)
     for r in rows:
         by_source[r.source].append(r.rating)
-        months[r.review_date.strftime("%Y-%m")].append(r.rating)
+        months[r.review_date.strftime("%Y-%m")].append(r)
 
     def avg(xs: list) -> float | None:
         xs = [x for x in xs if x is not None]
@@ -138,13 +155,40 @@ def review_summary(user: User = Depends(get_current_user), db: Session = Depends
         stars={s: stars.get(s, 0) for s in range(1, 6)},
         by_source=sorted(({"source": s, "count": len(v), "avg_rating": avg(v)} for s, v in by_source.items()),
                          key=lambda x: -x["count"]),
-        monthly=[{"month": m, "count": len(v), "avg_rating": avg(v)} for m, v in sorted(months.items())[-12:]],
+        monthly=[_month(m, v, avg) for m, v in sorted(months.items())[-12:]],
+        sentiment=_sentiment(db, background, user.business_id, rows, avg),
     )
+
+
+def _month(month: str, rows: list, avg) -> dict:
+    labels = Counter(r.label for r in rows if r.label)
+    return {"month": month, "count": len(rows), "avg_rating": avg([r.rating for r in rows]),
+            "positive": labels.get("positive", 0), "neutral": labels.get("neutral", 0),
+            "negative": labels.get("negative", 0), "avg_polarity": avg([r.polarity for r in rows])}
+
+
+def _sentiment(db: Session, background: BackgroundTasks, business_id: int, rows: list, avg) -> dict:
+    """Totals of the reviews read so far; starts reading any that are not read yet."""
+    state = review_sentiment.counts(db, business_id)
+    if state["pending"] and not state["running"]:
+        state["running"] = review_sentiment.start(background, business_id)
+    labels = Counter(r.label for r in rows if r.label)
+    return {"positive": labels.get("positive", 0), "neutral": labels.get("neutral", 0),
+            "negative": labels.get("negative", 0), "avg_polarity": avg([r.polarity for r in rows]),
+            "model": sm.VERSION, **state}
+
+
+@router.post("/analyse")
+def analyse_reviews(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Read the sentiment of reviews not read yet (e.g. after the model could not be downloaded)."""
+    started = review_sentiment.start(background, user.business_id, retry=True)
+    return {"started": started, **review_sentiment.counts(db, user.business_id)}
 
 
 @router.delete("")
 def clear_reviews(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Remove every review of this business (for starting over after a wrong upload)."""
+    db.execute(delete(ReviewSentiment).where(ReviewSentiment.business_id == user.business_id))
     n = db.execute(delete(Review).where(Review.business_id == user.business_id)).rowcount
     db.commit()
     return {"deleted": n}

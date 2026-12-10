@@ -1,0 +1,349 @@
+import Feather from '@expo/vector-icons/Feather';
+import { useState } from 'react';
+import { RefreshControl, Text, View } from 'react-native';
+
+import {
+  useClearReviewsMutation,
+  useImportReviewsMutation,
+  useReviewSummaryQuery,
+  useReviewsQuery,
+} from '@/api/api';
+import type { PickedFile, Review, ReviewImportResponse, ReviewSummary } from '@/api/types';
+import { type Choice, ColumnCheck, REVIEW_COLUMNS, sameChoice } from '@/components/ColumnCheck';
+import { GrowBar, IconBubble, Pill, TipRow } from '@/components/friendly';
+import { Banner, Button, Card, Screen, styles } from '@/components/ui';
+import { DropZone, IssueList, StatTile, reportFromError } from '@/components/upload';
+import { colors, radius, space } from '@/constants/theme';
+import { useI18n } from '@/i18n';
+import { errorMessage, formatDate, formatNumber } from '@/lib/format';
+import { FadeIn } from '@/lib/motion';
+import { pickCsv } from '@/lib/pickCsv';
+import { noteMessage } from '@/lib/serverText';
+import { useTheme } from '@/theme';
+
+const PAGE = 20;
+
+/** Customer reviews: upload them from any platform or feedback form, see how customers rate the business. */
+export default function ReviewsScreen() {
+  useTheme();
+  const { t } = useI18n();
+  const summary = useReviewSummaryQuery();
+  const [limit, setLimit] = useState(PAGE);
+  const list = useReviewsQuery({ limit });
+  const total = summary.data?.total ?? 0;
+
+  return (
+    <Screen
+      edges={['bottom']}
+      refreshControl={
+        <RefreshControl
+          refreshing={summary.isFetching && !summary.isLoading}
+          onRefresh={() => {
+            void summary.refetch();
+            void list.refetch();
+          }}
+          tintColor={colors.primary}
+        />
+      }
+    >
+      {summary.error ? <Banner tone="error">{errorMessage(summary.error)}</Banner> : null}
+      {summary.data && total > 0 ? <Overview s={summary.data} /> : null}
+
+      <AddReviews hasReviews={total > 0} />
+
+      {total > 0 && list.data ? (
+        <Card title={t('rev.latest')}>
+          {list.data.items.map((r, i) => (
+            <ReviewRow key={r.id} r={r} first={i === 0} />
+          ))}
+          {list.data.total > list.data.items.length ? (
+            <Button
+              label={t('rev.showMore', { n: formatNumber(list.data.total - list.data.items.length) })}
+              variant="secondary"
+              onPress={() => setLimit(limit + PAGE)}
+              loading={list.isFetching}
+            />
+          ) : null}
+        </Card>
+      ) : null}
+
+      <Card title={t('rev.whereTitle')}>
+        <TipRow index={0} icon="map-pin" tone="primary" title={t('rev.where1Title')}>
+          {t('rev.where1')}
+        </TipRow>
+        <TipRow index={1} icon="clipboard" tone="primary" title={t('rev.where2Title')}>
+          {t('rev.where2')}
+        </TipRow>
+        <TipRow index={2} icon="shopping-bag" tone="primary" title={t('rev.where3Title')}>
+          {t('rev.where3')}
+        </TipRow>
+        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+          <Feather name="shield" size={15} color={colors.success} style={{ marginTop: 2 }} />
+          <Text style={[styles.muted, { flex: 1 }]}>{t('rev.privacy')}</Text>
+        </View>
+      </Card>
+
+      {total > 0 ? <ClearAll total={total} /> : null}
+    </Screen>
+  );
+}
+
+/** Average stars, how many reviews, how the stars spread, and where they came from. */
+function Overview({ s }: { s: ReviewSummary }) {
+  useTheme();
+  const { t } = useI18n();
+  const most = Math.max(1, ...Object.values(s.stars));
+  return (
+    <Card>
+      <FadeIn style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View style={{ alignItems: 'center', minWidth: 96 }}>
+          <Text style={{ fontSize: 40, fontWeight: '800', color: colors.text }}>
+            {s.avg_rating != null ? s.avg_rating.toFixed(1) : '–'}
+          </Text>
+          <Stars rating={s.avg_rating} size={16} />
+          <Text style={[styles.muted, { marginTop: 4 }]}>{t('rev.count', { n: formatNumber(s.total) })}</Text>
+        </View>
+        <View style={{ flex: 1, gap: 6 }}>
+          {[5, 4, 3, 2, 1].map((n, i) => (
+            <View key={n} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+              <Text style={{ width: 14, fontSize: 13, color: colors.muted, textAlign: 'right' }}>{n}</Text>
+              <View style={{ flex: 1 }}>
+                <GrowBar pct={((s.stars[String(n)] ?? 0) / most) * 100} color={colors.accent} delay={i * 60} height={8} />
+              </View>
+              <Text style={{ width: 32, fontSize: 13, color: colors.muted }}>{formatNumber(s.stars[String(n)] ?? 0)}</Text>
+            </View>
+          ))}
+        </View>
+      </FadeIn>
+      <Text style={styles.muted}>
+        {t('rev.range', { start: formatDate(s.date_min), end: formatDate(s.date_max), text: formatNumber(s.with_text) })}
+      </Text>
+      {s.by_source.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+          {s.by_source.map((x) => (
+            <Pill key={x.source} icon="globe" tone="primary" text={`${sourceName(x.source, t('rev.uploaded'))} · ${formatNumber(x.count)}`} />
+          ))}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+/** Choose a file → check it (columns, problems) → add the reviews. */
+function AddReviews({ hasReviews }: { hasReviews: boolean }) {
+  useTheme();
+  const { t } = useI18n();
+  const [importReviews, state] = useImportReviewsMutation();
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const [report, setReportState] = useState<ReviewImportResponse | null>(null);
+  const [choice, setChoice] = useState<Choice>({});
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<ReviewImportResponse | null>(null);
+
+  function setReport(r: ReviewImportResponse | null) {
+    setReportState(r);
+    setChoice({ ...(r?.columns?.fields ?? {}) });
+  }
+
+  async function check(picked: PickedFile, columns?: Choice) {
+    try {
+      setReport(await importReviews({ file: picked, preview: true, columns }).unwrap());
+    } catch (err) {
+      const r = reportFromError<ReviewImportResponse>(err);
+      if (r) setReport(r);
+      else setError(errorMessage(err));
+    }
+  }
+
+  async function pickFile() {
+    setError(null);
+    setDone(null);
+    let picked: PickedFile | null;
+    try {
+      picked = await pickCsv();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('imp.pickerError'));
+      return;
+    }
+    if (!picked) return;
+    setFile(picked);
+    setReport(null);
+    await check(picked);
+  }
+
+  async function add() {
+    if (!file) return;
+    setError(null);
+    try {
+      setDone(await importReviews({ file, columns: report?.columns?.fields }).unwrap());
+      setFile(null);
+      setReport(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  const s = report?.summary;
+  const cols = report?.columns ?? null;
+  const dirty = cols ? !sameChoice(choice, cols.fields) : false;
+  const columnsMissing = cols ? REVIEW_COLUMNS.missing(cols.fields).length > 0 : false;
+  const unsure = cols?.source === 'detected' && Object.values(cols.confidence).includes('low');
+  const canAdd = Boolean(s && s.ok && s.valid_rows > 0 && !dirty);
+  const checking = state.isLoading && !report;
+
+  return (
+    <Card title={hasReviews ? t('rev.addMore') : t('rev.addTitle')}>
+      {!hasReviews && !file && !done ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <IconBubble icon="message-circle" tone="accent" size={44} />
+          <Text style={[styles.body, { flex: 1 }]}>{t('rev.intro')}</Text>
+        </View>
+      ) : null}
+
+      {done ? (
+        <Banner tone="success">
+          {done.already_had > 0
+            ? t('rev.addedSome', { n: formatNumber(done.added), had: formatNumber(done.already_had) })
+            : t('rev.added', { n: formatNumber(done.added) })}
+        </Banner>
+      ) : null}
+
+      <DropZone file={file} checking={checking} disabled={state.isLoading} onPress={pickFile} hint={t('rev.dropHint')} />
+      {error ? <Banner tone="error">{error}</Banner> : null}
+
+      {s && report ? (
+        <View style={{ gap: space.md }}>
+          {dirty ? (
+            <Banner tone="info">{t('colm.editedBanner')}</Banner>
+          ) : s.fatal && columnsMissing ? (
+            <Banner tone="warning">{t('imp.fatalColumns')}</Banner>
+          ) : s.fatal ? (
+            <Banner tone="error">{t('imp.fatal')}</Banner>
+          ) : s.rejected_rows > 0 ? (
+            <Banner tone="warning">{t('imp.someBad', { bad: formatNumber(s.rejected_rows), total: formatNumber(s.total_rows) })}</Banner>
+          ) : (
+            <Banner tone="success">{t('imp.allGood', { n: formatNumber(s.total_rows) })}</Banner>
+          )}
+
+          {cols ? (
+            <ColumnCheck
+              spec={REVIEW_COLUMNS}
+              info={cols}
+              choice={choice}
+              onChange={setChoice}
+              dirty={dirty}
+              onRecheck={() => file && void check(file, choice)}
+              checking={state.isLoading}
+            />
+          ) : null}
+
+          {canAdd && unsure ? <Banner tone="warning">{t('colm.checkLow')}</Banner> : null}
+
+          {report.notes && report.notes.length > 0 && !dirty ? (
+            <View style={{ gap: space.xs }}>
+              {report.notes.map((n) => (
+                <View key={n} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+                  <Feather name="info" size={15} color={colors.primary} style={{ marginTop: 2 }} />
+                  <Text style={[styles.muted, { flex: 1 }]}>{noteMessage(n)}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {!s.fatal && !dirty ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              <StatTile index={0} icon="message-square" label={t('rev.statReviews')} value={formatNumber(s.valid_rows)} />
+              <StatTile index={1} icon="star" label={t('rev.statAvg')} value={s.avg_rating != null ? `${s.avg_rating.toFixed(1)} ★` : '–'} />
+              <StatTile index={2} icon="log-in" label={t('imp.statFrom')} value={formatDate(s.date_min)} />
+              <StatTile index={3} icon="log-out" label={t('imp.statTo')} value={formatDate(s.date_max)} />
+            </View>
+          ) : null}
+
+          {report.issues.length > 0 && !dirty && !(s.fatal && columnsMissing) ? (
+            <IssueList issues={report.issues} errorCount={s.error_count} warningCount={s.warning_count} />
+          ) : null}
+
+          {canAdd ? (
+            <>
+              <Text style={styles.muted}>{t('rev.addNote')}</Text>
+              <Button label={t('rev.addCta', { n: formatNumber(s.valid_rows) })} onPress={add} loading={state.isLoading} disabled={state.isLoading} />
+            </>
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function ReviewRow({ r, first }: { r: Review; first: boolean }) {
+  useTheme();
+  const { t } = useI18n();
+  return (
+    <View style={{ gap: 4, paddingTop: first ? 0 : space.sm, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+        {r.rating != null ? <Stars rating={r.rating} size={14} /> : null}
+        <Text style={styles.muted}>{formatDate(r.review_date)}</Text>
+        <Pill text={sourceName(r.source, t('rev.uploaded'))} />
+      </View>
+      {r.text ? (
+        <Text style={[styles.body, { lineHeight: 21 }]} numberOfLines={5}>
+          {r.text}
+        </Text>
+      ) : (
+        <Text style={[styles.muted, { fontStyle: 'italic' }]}>{t('rev.noText')}</Text>
+      )}
+    </View>
+  );
+}
+
+/** Five stars, filled to the nearest whole star. */
+function Stars({ rating, size }: { rating: number | null; size: number }) {
+  useTheme();
+  const r = rating == null ? 0 : Math.round(rating);
+  return (
+    <View style={{ flexDirection: 'row', gap: 1 }} accessibilityLabel={rating == null ? undefined : `${rating} / 5`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Text key={i} style={{ fontSize: size, color: i <= r ? colors.accent : colors.border }}>
+          ★
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function sourceName(source: string, uploaded: string): string {
+  if (source === 'upload') return uploaded;
+  return source.charAt(0).toUpperCase() + source.slice(1);
+}
+
+/** Remove every review, after a second tap that says it cannot be undone. */
+function ClearAll({ total }: { total: number }) {
+  useTheme();
+  const { t } = useI18n();
+  const [clear, state] = useClearReviewsMutation();
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return <Button label={t('rev.clear')} variant="secondary" onPress={() => setAsking(true)} />;
+  }
+  return (
+    <View style={{ gap: space.sm, backgroundColor: colors.dangerSoft, borderRadius: radius.md, padding: space.md }}>
+      <Text style={[styles.body, { fontWeight: '700' }]}>{t('rev.clearAsk', { n: formatNumber(total) })}</Text>
+      <Text style={styles.muted}>{t('rev.clearNote')}</Text>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button label={t('google.cancel')} variant="secondary" onPress={() => setAsking(false)} disabled={state.isLoading} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            label={t('rev.clearYes')}
+            onPress={async () => {
+              await clear().unwrap().catch(() => undefined);
+              setAsking(false);
+            }}
+            loading={state.isLoading}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}

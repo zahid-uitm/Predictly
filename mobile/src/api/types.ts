@@ -60,9 +60,9 @@ export type ColumnField =
   | 'stock_on_hand';
 
 /** How the file's columns were matched: detected, a layout saved from an earlier upload, or chosen by the owner. */
-export interface ColumnInfo {
-  fields: Partial<Record<ColumnField, string>>;
-  confidence: Partial<Record<ColumnField, 'high' | 'low'>>;
+export interface ColumnInfo<F extends string = string> {
+  fields: Partial<Record<F, string>>;
+  confidence: Partial<Record<F, 'high' | 'low'>>;
   source: 'detected' | 'saved' | 'owner';
   headers: string[];
   unused: string[];
@@ -91,7 +91,7 @@ export interface ImportResponse {
   issues: ImportIssue[];
   preview_rows: Record<string, unknown>[];
   training_job: TrainingJob | null;
-  columns?: ColumnInfo | null;
+  columns?: ColumnInfo<ColumnField> | null;
   notes?: string[];
 }
 
@@ -386,4 +386,58 @@ export interface UnusualPeriods {
   needs_retrain: boolean;
   days_left_out: number;
   recent_kept: boolean;
+}
+
+// ---------------------------------------------------------------- customer reviews (backend/app/api/routers/reviews.py)
+export type ReviewField = 'date' | 'text' | 'rating' | 'review_id' | 'platform';
+
+export interface ReviewImportSummary {
+  ok: boolean;
+  fatal: boolean;
+  total_rows: number;
+  valid_rows: number;
+  rejected_rows: number;
+  error_count: number;
+  warning_count: number;
+  date_min?: string | null;
+  date_max?: string | null;
+  with_text?: number;
+  with_rating?: number;
+  avg_rating?: number | null;
+}
+
+export interface ReviewImportResponse {
+  imported: boolean;
+  added: number;
+  already_had: number;
+  summary: ReviewImportSummary;
+  issues: ImportIssue[];
+  preview_rows: Record<string, unknown>[];
+  columns?: ColumnInfo<ReviewField> | null;
+  notes?: string[];
+}
+
+export interface Review {
+  id: number;
+  review_date: string;
+  rating: number | null;
+  text: string | null;
+  source: string;
+}
+
+export interface ReviewList {
+  total: number;
+  items: Review[];
+}
+
+export interface ReviewSummary {
+  total: number;
+  with_text: number;
+  with_rating: number;
+  avg_rating: number | null;
+  date_min: string | null;
+  date_max: string | null;
+  stars: Record<string, number>;
+  by_source: { source: string; count: number; avg_rating: number | null }[];
+  monthly: { month: string; count: number; avg_rating: number | null }[];
 }

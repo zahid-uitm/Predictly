@@ -1,31 +1,24 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { type ColumnChoice, useDatasetsQuery, useImportDatasetMutation, useLoadDemoMutation } from '@/api/api';
 import type { ImportResponse, PickedFile } from '@/api/types';
-import { ColumnCheck, missingFields, sameChoice } from '@/components/ColumnCheck';
+import { ColumnCheck, SALES_COLUMNS, sameChoice } from '@/components/ColumnCheck';
 import { ChipChoice, IconBubble, SectionHeader, TipRow } from '@/components/friendly';
 import { TrainingStatus } from '@/components/TrainingStatus';
+import { DropZone, IssueList, StatTile, reportFromError } from '@/components/upload';
 import { Banner, Button, Card, Screen, Title, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
 import { useI18n } from '@/i18n';
 import { errorMessage, formatDate, formatNumber } from '@/lib/format';
-import { FadeIn, PressableScale } from '@/lib/motion';
+import { FadeIn } from '@/lib/motion';
 import { pickCsv } from '@/lib/pickCsv';
-import { issueMessage, noteMessage } from '@/lib/serverText';
+import { noteMessage } from '@/lib/serverText';
 import { useTheme } from '@/theme';
 
-const MAX_ISSUES_SHOWN = 20;
-
 type IconName = React.ComponentProps<typeof Feather>['name'];
-
-/** A 422 from /datasets/import still carries the full validation report. */
-function reportFromError(err: unknown): ImportResponse | null {
-  const data = (err as { data?: unknown } | undefined)?.data as Partial<ImportResponse> | undefined;
-  return data && typeof data === 'object' && 'summary' in data && 'issues' in data ? (data as ImportResponse) : null;
-}
 
 export default function ImportScreen() {
   useTheme();
@@ -52,7 +45,7 @@ export default function ImportScreen() {
     try {
       setReport(await importDataset({ file: picked, preview: true, columns }).unwrap());
     } catch (err) {
-      const r = reportFromError(err);
+      const r = reportFromError<ImportResponse>(err);
       if (r) setReport(r);
       else setError(errorMessage(err));
     }
@@ -112,7 +105,7 @@ export default function ImportScreen() {
   const s = report?.summary;
   const cols = report?.columns ?? null;
   const dirty = cols ? !sameChoice(choice, cols.fields) : false;
-  const columnsMissing = cols ? missingFields(cols.fields).length > 0 : false;
+  const columnsMissing = cols ? SALES_COLUMNS.missing(cols.fields).length > 0 : false;
   const unsure = cols?.source === 'detected' && Object.values(cols.confidence).includes('low');
   const canImport = Boolean(s && s.ok && s.valid_rows > 0 && !dirty);
   const checking = importState.isLoading && !report;
@@ -165,6 +158,7 @@ export default function ImportScreen() {
 
             {cols ? (
               <ColumnCheck
+                spec={SALES_COLUMNS}
                 info={cols}
                 choice={choice}
                 onChange={setChoice}
@@ -196,7 +190,9 @@ export default function ImportScreen() {
               </View>
             ) : null}
 
-            {report.issues.length > 0 && !dirty && !(s.fatal && columnsMissing) ? <IssueList report={report} /> : null}
+            {report.issues.length > 0 && !dirty && !(s.fatal && columnsMissing) ? (
+              <IssueList issues={report.issues} errorCount={s.error_count} warningCount={s.warning_count} />
+            ) : null}
 
             {canImport ? (
               <>
@@ -332,79 +328,6 @@ function Steps({ step }: { step: number }) {
   );
 }
 
-/** A big, friendly tap target for picking the file; shows the chosen file and a spinner while it is checked. */
-function DropZone({ file, checking, disabled, onPress }: { file: PickedFile | null; checking: boolean; disabled: boolean; onPress: () => void }) {
-  useTheme();
-  const { t } = useI18n();
-  return (
-    <PressableScale
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={file ? t('imp.chooseOther') : t('imp.choose')}
-      style={{
-        borderWidth: 2,
-        borderStyle: 'dashed',
-        borderColor: file ? colors.border : colors.primary,
-        backgroundColor: file ? colors.trackSoft : colors.primarySoft,
-        borderRadius: radius.lg,
-        padding: space.lg,
-        alignItems: 'center',
-        gap: space.sm,
-        opacity: disabled && !checking ? 0.6 : 1,
-      }}
-    >
-      {checking ? (
-        <>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={[styles.body, { fontWeight: '600' }]}>{t('imp.checking')}</Text>
-        </>
-      ) : file ? (
-        <>
-          <IconBubble icon="file-text" tone="success" size={48} pop />
-          <Text style={[styles.body, { fontWeight: '700', textAlign: 'center' }]} numberOfLines={2}>
-            {file.name}
-          </Text>
-          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.primary }}>{t('imp.chooseOther')}</Text>
-        </>
-      ) : (
-        <>
-          <IconBubble icon="upload-cloud" size={56} pop />
-          <Text style={{ fontSize: 17, fontWeight: '800', color: colors.primary }}>{t('imp.choose')}</Text>
-          <Text style={styles.muted}>{t('imp.dropHint')}</Text>
-        </>
-      )}
-    </PressableScale>
-  );
-}
-
-function StatTile({ icon, label, value, index }: { icon: IconName; label: string; value: string; index: number }) {
-  useTheme();
-  return (
-    <FadeIn
-      delay={80 + index * 80}
-      style={{
-        flexGrow: 1,
-        flexBasis: '45%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.sm,
-        backgroundColor: colors.trackSoft,
-        borderRadius: radius.md,
-        padding: space.sm,
-      }}
-    >
-      <IconBubble icon={icon} tone="muted" size={30} />
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.muted, { fontSize: 12 }]}>{label}</Text>
-        <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }} numberOfLines={1}>
-          {value}
-        </Text>
-      </View>
-    </FadeIn>
-  );
-}
-
 function ColumnGuide() {
   useTheme();
   const { t } = useI18n();
@@ -474,38 +397,3 @@ function Example() {
   );
 }
 
-function IssueList({ report }: { report: ImportResponse }) {
-  useTheme();
-  const { t } = useI18n();
-  const shown = report.issues.slice(0, MAX_ISSUES_SHOWN);
-  const total = report.summary.error_count + report.summary.warning_count;
-  return (
-    <View style={{ gap: space.sm }}>
-      <Text style={[styles.body, { fontWeight: '700' }]}>{t('imp.problems')}</Text>
-      {shown.map((i, idx) => {
-        const isError = i.severity === 'error';
-        return (
-          <View
-            key={idx}
-            style={{
-              flexDirection: 'row',
-              gap: space.sm,
-              alignItems: 'flex-start',
-              backgroundColor: isError ? colors.dangerSoft : colors.warningSoft,
-              borderRadius: radius.sm,
-              padding: space.sm,
-            }}
-          >
-            <Feather name={isError ? 'x-circle' : 'alert-triangle'} size={15} color={isError ? colors.danger : colors.warning} style={{ marginTop: 2 }} />
-            <Text style={{ flex: 1, fontSize: 13, lineHeight: 19, color: colors.text }}>
-              {i.line ? t('imp.line', { n: i.line }) : ''}
-              {issueMessage(i.message)}
-              {i.value ? ` ("${i.value}")` : ''}
-            </Text>
-          </View>
-        );
-      })}
-      {total > shown.length ? <Text style={styles.muted}>{t('imp.more', { n: formatNumber(total - shown.length) })}</Text> : null}
-    </View>
-  );
-}

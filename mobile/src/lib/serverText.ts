@@ -83,6 +83,9 @@ export function issueMessage(msg: string): string {
   x = /^Column\(s\) not in this file: (.*)\.$/.exec(m);
   if (x) return t('iss.colGone', { cols: x[1] });
   if (m === 'The same column was chosen for two fields.') return t('iss.colTwice');
+  if (m === 'Review has no text and no rating.') return t('iss.revEmpty');
+  if (m === 'Rating must be between 1 and 5 stars.') return t('iss.revRating');
+  if (m.startsWith('Review text cut to')) return t('iss.revLong');
   return m;
 }
 
@@ -92,6 +95,8 @@ export function noteMessage(msg: string): string {
   if (m.startsWith('No item code column')) return t('note.byName');
   if (m.startsWith('No net sales column')) return t('note.gross');
   if (m.startsWith('No sales amount column')) return t('note.qtyPrice');
+  if (m === 'Reviewer names are not stored.') return t('note.names');
+  if (m.startsWith('Ratings out of 10')) return t('note.outOf10');
   const x = /^Skipped (\d+) title line/.exec(m);
   if (x) return t('note.titles', { n: x[1] });
   return m;

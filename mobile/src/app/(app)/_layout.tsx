@@ -26,6 +26,7 @@ export default function AppStack() {
       <Stack.Screen name="drivers" options={{ title: t('screen.drivers') }} />
       <Stack.Screen name="help" options={{ title: t('screen.help') }} />
       <Stack.Screen name="periods" options={{ title: t('screen.periods') }} />
+      <Stack.Screen name="reviews" options={{ title: t('screen.reviews') }} />
     </Stack>
   );
 }

@@ -24,6 +24,9 @@ import type {
   ProductForecasts,
   Products,
   ProductSort,
+  ReviewImportResponse,
+  ReviewList,
+  ReviewSummary,
   SalesDrivers,
   SalesTrend,
   TokenResponse,
@@ -52,7 +55,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
   return result;
 };
 
-function csvFormData(file: PickedFile, columns?: ColumnChoice): FormData {
+function csvFormData(file: PickedFile, columns?: Partial<Record<string, string | null>>): FormData {
   const form = new FormData();
   if (columns) form.append('columns', JSON.stringify(columns));
   if (file.file) {
@@ -77,10 +80,16 @@ export interface ImportArgs {
   columns?: ColumnChoice;
 }
 
+export interface ReviewImportArgs {
+  file: PickedFile;
+  preview?: boolean;
+  columns?: Partial<Record<string, string | null>>;
+}
+
 export const predictlyApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model', 'Periods'],
+  tagTypes: ['Me', 'Sales', 'Datasets', 'Training', 'Model', 'Periods', 'Reviews'],
   endpoints: (b) => ({
     login: b.mutation<TokenResponse, { email: string; password: string }>({
       query: ({ email, password }) => ({
@@ -163,6 +172,24 @@ export const predictlyApi = createApi({
       invalidatesTags: ['Periods'],
     }),
 
+    reviewSummary: b.query<ReviewSummary, void>({ query: () => '/reviews/summary', providesTags: ['Reviews'] }),
+    reviews: b.query<ReviewList, { limit: number }>({
+      query: ({ limit }) => `/reviews?limit=${limit}`,
+      providesTags: ['Reviews'],
+    }),
+    importReviews: b.mutation<ReviewImportResponse, ReviewImportArgs>({
+      query: ({ file, preview = false, columns }) => ({
+        url: `/reviews/import?preview=${preview}`,
+        method: 'POST',
+        body: csvFormData(file, columns),
+      }),
+      invalidatesTags: (res) => (res?.imported ? ['Reviews'] : []),
+    }),
+    clearReviews: b.mutation<{ deleted: number }, void>({
+      query: () => ({ url: '/reviews', method: 'DELETE' }),
+      invalidatesTags: ['Reviews'],
+    }),
+
     trainingStatus: b.query<TrainingJob, void>({ query: () => '/models/status', providesTags: ['Training'] }),
   }),
 });
@@ -190,4 +217,8 @@ export const {
   usePeriodsQuery,
   useAddPeriodMutation,
   useDeletePeriodMutation,
+  useReviewSummaryQuery,
+  useReviewsQuery,
+  useImportReviewsMutation,
+  useClearReviewsMutation,
 } = predictlyApi;

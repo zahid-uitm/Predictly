@@ -78,6 +78,7 @@ export default function AccountScreen() {
       <SectionHeader icon="life-buoy" tone="success" title={t('acct.moreTitle')} subtitle={t('acct.moreSub')} />
       <View style={{ gap: space.sm }}>
         <LinkTile icon="upload-cloud" label={t('acct.uploadTile')} sub={t('acct.uploadNote')} onPress={() => router.navigate('/import')} />
+        <LinkTile icon="message-circle" tone="accent" label={t('acct.reviewsTile')} sub={t('acct.reviewsNote')} onPress={() => router.push('/reviews')} />
         <LinkTile
           icon="calendar"
           tone="warning"

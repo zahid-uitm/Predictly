@@ -92,9 +92,23 @@ KIND = {
     "promotion_flag": "flag", "product_id": "any", "outlet_id": "any", "transaction_id": "any",
 }
 
-UNIT_WORDS = {"rm", "myr", "sen", "pcs", "unit price rm"}
+UNIT_WORDS = {"rm", "myr", "sen", "pcs", "unit price rm", "utc"}
 TOTAL_ROW = re.compile(r"^(grand\s*)?(sub\s*)?totals?:?$|^jumlah(\s+(besar|keseluruhan))?:?$", re.I)
 HIGH, LOW = "high", "low"
+
+
+@dataclass(frozen=True)
+class Schema:
+    """What a kind of file holds: its fields (in priority order), their names, keywords and value types, and which
+    fields may be found from their content alone when no column name fits."""
+    fields: list[str]
+    names: dict[str, set[str]]
+    keywords: dict[str, set[str]]
+    kind: dict[str, str]
+    by_content: tuple[str, ...] = ("date",)
+
+
+SALES = Schema(FIELDS, NAMES, KEYWORDS, KIND)
 MAX_HEADER_SEARCH = 20
 
 
@@ -192,6 +206,28 @@ def parse_number(v: str) -> float | None:
     return -x if neg else x
 
 
+_STARS = re.compile(r"^[★☆✩✭⭐\s]+$")
+_RATING = re.compile(r"(?i)^\s*(\d+(?:[.,]\d+)?)\s*(?:/\s*(\d+)|(?:out\s+of|daripada)\s*(\d+)|stars?|bintang)?\s*$")
+
+
+def parse_rating(v: str) -> float | None:
+    """A star rating on a 1-5 scale: '4', '4.5', '4/5', '8/10', '4 stars', '★★★★☆'. None if it is not one."""
+    s = str(v).strip()
+    if not s:
+        return None
+    if _STARS.match(s):
+        n = s.count("★") + s.count("⭐") + s.count("✭")
+        return float(n) if 1 <= n <= 5 else None
+    m = _RATING.match(s)
+    if not m:
+        return None
+    x = float(m.group(1).replace(",", "."))
+    scale = m.group(2) or m.group(3)
+    if scale:
+        x = x * 5 / float(scale) if float(scale) > 0 else -1
+    return x if 1 <= x <= 5 else None
+
+
 def clean_number_series(s: pd.Series) -> pd.Series:
     """Strings with RM, commas and brackets -> float64 (NaN where it is not a number)."""
     return s.map(parse_number).astype("float64")
@@ -276,13 +312,14 @@ def _sample(s: pd.Series, n: int = 200) -> list[str]:
     return vals[:n]
 
 
-def _content_ok(field_name: str, values: list[str], header: str, strict: bool = True) -> bool:
+def _content_ok(field_name: str, values: list[str], header: str, strict: bool = True,
+                schema: Schema = SALES) -> bool:
     """Do the values fit the field? An exact column name only needs most values to fit (bad rows are reported
     one by one later); a keyword or content guess needs nearly all of them to."""
     if not values:
         return not strict
     need = 0.8 if strict else 0.5
-    kind = KIND[field_name]
+    kind = schema.kind[field_name]
     if kind == "any":
         return True
     if kind == "date":
@@ -292,6 +329,17 @@ def _content_ok(field_name: str, values: list[str], header: str, strict: bool = 
     share_num = sum(x is not None for x in nums) / len(values)
     if kind == "text":
         return share_num <= 0.5
+    if kind == "longtext":
+        # Written comments: words, not numbers or dates, and longer than a label or a name.
+        if share_num > 0.2:
+            return False
+        avg = sum(len(str(v)) for v in values) / len(values)
+        spaced = sum(" " in str(v).strip() for v in values) / len(values)
+        return avg >= (8 if not strict else 15) and spaced >= (0.3 if not strict else 0.5)
+    if kind == "rating":
+        ok = [parse_rating(v) is not None or (parse_number(v) is not None and 0 <= parse_number(v) <= 10)
+              for v in values]
+        return sum(ok) / len(values) >= need
     if kind == "flag":
         ok = {"1", "0", "true", "false", "yes", "no", "y", "n"}
         return sum(str(v).strip().lower() in ok for v in values) / len(values) >= need
@@ -319,56 +367,62 @@ def _discount_is_rate(values: list[str], header: str) -> bool:
     return all(x == int(x) for x in nums) and max(nums) <= 100 and not any("." in v for v in values)
 
 
-def _name_score(field_name: str, header: str) -> tuple[float, str]:
+def _name_score(field_name: str, header: str, schema: Schema = SALES) -> tuple[float, str]:
     n = normalise_name(header)
     if not n:
         return 0.0, LOW
     if n == field_name.replace("_", " "):
         return 1.05, HIGH           # Predictly's own column name beats a synonym ("date" over "timestamp")
-    if n in NAMES[field_name]:
+    if n in schema.names[field_name]:
         return 1.0, HIGH
     words = set(n.split())
-    hits = words & KEYWORDS[field_name]
+    hits = words & schema.keywords[field_name]
     if hits:
         # More of the header explained by this field's words = a better match ("Net Sales" beats "Sales Qty").
         return 0.7 + 0.1 * len(hits) / len(words), LOW
-    best = max(difflib.SequenceMatcher(None, n, name).ratio() for name in NAMES[field_name])
+    best = max(difflib.SequenceMatcher(None, n, name).ratio() for name in schema.names[field_name])
     if best >= 0.85:
         return 0.6, LOW
     return 0.0, LOW
 
 
-def detect_mapping(frame: pd.DataFrame) -> Mapping:
-    """Best column for each field: by name first, then (for the date only) by content."""
+def detect_mapping(frame: pd.DataFrame, schema: Schema = SALES) -> Mapping:
+    """Best column for each field: by name first, then (for the schema's by_content fields) by content."""
     candidates: list[Match] = []
     samples = {c: _sample(frame[c]) for c in frame.columns}
-    for f in FIELDS:
+    for f in schema.fields:
         for c in frame.columns:
-            score, conf = _name_score(f, c)
-            if score and _content_ok(f, samples[c], c, strict=conf != HIGH):
+            score, conf = _name_score(f, c, schema)
+            if score and _content_ok(f, samples[c], c, strict=conf != HIGH, schema=schema):
                 candidates.append(Match(f, c, conf, score))
 
     mapping = Mapping()
     used: set[str] = set()
-    for m in sorted(candidates, key=lambda m: (-m.score, FIELDS.index(m.field))):
+    for m in sorted(candidates, key=lambda m: (-m.score, schema.fields.index(m.field))):
         if m.field in mapping.columns or m.column in used:
             continue
         mapping.columns[m.field] = m.column
         mapping.confidence[m.field] = m.confidence
         used.add(m.column)
 
-    if "date" not in mapping.columns:
+    for f in schema.by_content:
+        if f in mapping.columns:
+            continue
         for c in frame.columns:
-            if c not in used and _content_ok("date", samples[c], c):
-                mapping.columns["date"] = c
-                mapping.confidence["date"] = LOW
+            if c not in used and _content_ok(f, samples[c], c, schema=schema):
+                mapping.columns[f] = c
+                mapping.confidence[f] = LOW
+                used.add(c)
                 break
     return mapping
 
 
-def signature(headers: list[str]) -> str:
-    """Identifies a file layout (the same POS export), whatever order or case its columns are in."""
+def signature(headers: list[str], kind: str = "sales") -> str:
+    """Identifies a file layout (the same POS export), whatever order or case its columns are in. Sales and review
+    files are kept apart by ``kind``."""
     key = "|".join(sorted(normalise_name(h) or h.lower() for h in headers))
+    if kind != "sales":
+        key = f"{kind}:{key}"
     return hashlib.sha1(key.encode()).hexdigest()
 
 

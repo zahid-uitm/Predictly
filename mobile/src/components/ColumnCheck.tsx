@@ -2,8 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import type { ColumnChoice } from '@/api/api';
-import type { ColumnField, ColumnInfo } from '@/api/types';
+import type { ColumnInfo } from '@/api/types';
 import { IconBubble, Pill } from '@/components/friendly';
 import { Button, styles } from '@/components/ui';
 import { colors, radius, space } from '@/constants/theme';
@@ -13,59 +12,94 @@ import { useTheme } from '@/theme';
 
 type IconName = React.ComponentProps<typeof Feather>['name'];
 
-const FIELD: Record<ColumnField, { label: TKey; icon: IconName }> = {
-  date: { label: 'colm.date', icon: 'calendar' },
-  product_name: { label: 'colm.product_name', icon: 'coffee' },
-  product_id: { label: 'colm.product_id', icon: 'tag' },
-  quantity: { label: 'colm.quantity', icon: 'hash' },
-  net_sales: { label: 'colm.net_sales', icon: 'dollar-sign' },
-  gross_sales: { label: 'colm.gross_sales', icon: 'trending-up' },
-  unit_price: { label: 'colm.unit_price', icon: 'credit-card' },
-  discount: { label: 'colm.discount', icon: 'percent' },
-  category: { label: 'colm.category', icon: 'grid' },
-  outlet_id: { label: 'colm.outlet_id', icon: 'home' },
-  transaction_id: { label: 'colm.transaction_id', icon: 'file-text' },
-  promotion_flag: { label: 'colm.promotion_flag', icon: 'gift' },
-  stock_on_hand: { label: 'colm.stock_on_hand', icon: 'package' },
-};
+/** Which column of the file the owner chose for each field (null = none). */
+export type Choice = Partial<Record<string, string | null>>;
 
-/** Always shown: what a forecast needs. */
-const MAIN: ColumnField[] = ['date', 'product_name', 'product_id', 'quantity', 'net_sales'];
-const EXTRA: ColumnField[] = [
-  'gross_sales', 'unit_price', 'discount', 'category', 'outlet_id', 'transaction_id', 'promotion_flag', 'stock_on_hand',
-];
-
-/** Required fields the choice cannot supply (mirrors missing_required in backend/app/data/columns.py). */
-export function missingFields(c: ColumnChoice): ColumnField[] {
-  const out: ColumnField[] = [];
-  if (!c.date) out.push('date');
-  if (!c.product_name && !c.product_id) out.push('product_name');
-  if (!c.quantity) out.push('quantity');
-  if (!c.net_sales && !c.gross_sales && !c.unit_price) out.push('net_sales');
-  return out;
+/** The fields of one kind of file (sales, reviews), how to show them, and which are required. */
+export interface ColumnSpec {
+  fields: Record<string, { label: TKey; icon: IconName }>;
+  /** Always shown. */
+  main: string[];
+  /** Shown when matched, or under "More columns". */
+  extra: string[];
+  /** Required fields the choice cannot supply (mirrors the backend's missing_* function). */
+  missing: (c: Choice) => string[];
+  /** Shown when this field is missing, e.g. "choose the item name, the item code, or both". */
+  hint?: { field: string; text: TKey };
 }
 
+/** Sales files (backend/app/data/columns.py FIELDS). */
+export const SALES_COLUMNS: ColumnSpec = {
+  fields: {
+    date: { label: 'colm.date', icon: 'calendar' },
+    product_name: { label: 'colm.product_name', icon: 'coffee' },
+    product_id: { label: 'colm.product_id', icon: 'tag' },
+    quantity: { label: 'colm.quantity', icon: 'hash' },
+    net_sales: { label: 'colm.net_sales', icon: 'dollar-sign' },
+    gross_sales: { label: 'colm.gross_sales', icon: 'trending-up' },
+    unit_price: { label: 'colm.unit_price', icon: 'credit-card' },
+    discount: { label: 'colm.discount', icon: 'percent' },
+    category: { label: 'colm.category', icon: 'grid' },
+    outlet_id: { label: 'colm.outlet_id', icon: 'home' },
+    transaction_id: { label: 'colm.transaction_id', icon: 'file-text' },
+    promotion_flag: { label: 'colm.promotion_flag', icon: 'gift' },
+    stock_on_hand: { label: 'colm.stock_on_hand', icon: 'package' },
+  },
+  main: ['date', 'product_name', 'product_id', 'quantity', 'net_sales'],
+  extra: ['gross_sales', 'unit_price', 'discount', 'category', 'outlet_id', 'transaction_id', 'promotion_flag', 'stock_on_hand'],
+  missing: (c) => {
+    const out: string[] = [];
+    if (!c.date) out.push('date');
+    if (!c.product_name && !c.product_id) out.push('product_name');
+    if (!c.quantity) out.push('quantity');
+    if (!c.net_sales && !c.gross_sales && !c.unit_price) out.push('net_sales');
+    return out;
+  },
+  hint: { field: 'product_name', text: 'colm.itemHint' },
+};
+
+/** Review files (backend/app/data/reviews.py REVIEW_FIELDS). */
+export const REVIEW_COLUMNS: ColumnSpec = {
+  fields: {
+    date: { label: 'colm.date', icon: 'calendar' },
+    text: { label: 'rev.colText', icon: 'message-square' },
+    rating: { label: 'rev.colRating', icon: 'star' },
+    platform: { label: 'rev.colPlatform', icon: 'globe' },
+    review_id: { label: 'rev.colId', icon: 'hash' },
+  },
+  main: ['date', 'text', 'rating'],
+  extra: ['platform', 'review_id'],
+  missing: (c) => {
+    const out: string[] = [];
+    if (!c.date) out.push('date');
+    if (!c.text && !c.rating) out.push('text');
+    return out;
+  },
+  hint: { field: 'text', text: 'rev.textHint' },
+};
+
 /** Give `field` the column `header`, taking it away from any other field that had it. */
-export function chooseColumn(c: ColumnChoice, field: ColumnField, header: string | null): ColumnChoice {
-  const next: ColumnChoice = { ...c };
+export function chooseColumn(c: Choice, field: string, header: string | null): Choice {
+  const next: Choice = { ...c };
   if (header) {
-    for (const f of Object.keys(next) as ColumnField[]) if (next[f] === header) next[f] = null;
+    for (const f of Object.keys(next)) if (next[f] === header) next[f] = null;
   }
   next[field] = header;
   return next;
 }
 
-export function sameChoice(a: ColumnChoice, b: ColumnChoice): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<ColumnField>;
+export function sameChoice(a: Choice, b: Choice): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) if ((a[k] ?? null) !== (b[k] ?? null)) return false;
   return true;
 }
 
 /**
- * Which column of the owner's file is the date, item, quantity and sales. Filled in automatically; the owner checks
- * it, taps a field to pick a different column, and checks the file again.
+ * Which column of the owner's file is which field. Filled in automatically; the owner checks it, taps a field to
+ * pick a different column, and checks the file again.
  */
 export function ColumnCheck({
+  spec,
   info,
   choice,
   onChange,
@@ -73,37 +107,38 @@ export function ColumnCheck({
   onRecheck,
   checking,
 }: {
+  spec: ColumnSpec;
   info: ColumnInfo;
-  choice: ColumnChoice;
-  onChange: (c: ColumnChoice) => void;
+  choice: Choice;
+  onChange: (c: Choice) => void;
   dirty: boolean;
   onRecheck: () => void;
   checking: boolean;
 }) {
   useTheme();
   const { t } = useI18n();
-  const [open, setOpen] = useState<ColumnField | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
-  const missing = missingFields(choice);
-  const extraShown = EXTRA.filter((f) => more || choice[f]);
+  const missing = spec.missing(choice);
+  const extraShown = spec.extra.filter((f) => more || choice[f]);
   const intro = dirty ? t('colm.edited') : info.source === 'saved' ? t('colm.saved') : info.source === 'owner' ? t('colm.owner') : t('colm.detected');
 
-  function row(field: ColumnField) {
+  function row(field: string) {
     const header = choice[field] ?? null;
     const isMissing = missing.includes(field);
-    const unsure = !dirty && info.source === 'detected' && header && info.confidence[field] === 'low';
+    const unsure = !dirty && info.source === 'detected' && header && (info.confidence as Record<string, string>)[field] === 'low';
     const isOpen = open === field;
     return (
       <View key={field} style={{ borderTopWidth: 1, borderTopColor: colors.border }}>
         <PressableScale
           onPress={() => setOpen(isOpen ? null : field)}
           accessibilityRole="button"
-          accessibilityLabel={`${t(FIELD[field].label)}: ${header ?? t('colm.none')}`}
+          accessibilityLabel={`${t(spec.fields[field].label)}: ${header ?? t('colm.none')}`}
           style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm }}
         >
-          <IconBubble icon={FIELD[field].icon} size={30} tone={isMissing ? 'warning' : header ? 'primary' : 'muted'} />
+          <IconBubble icon={spec.fields[field].icon} size={30} tone={isMissing ? 'warning' : header ? 'primary' : 'muted'} />
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.body, { fontWeight: '600' }]}>{t(FIELD[field].label)}</Text>
+            <Text style={[styles.body, { fontWeight: '600' }]}>{t(spec.fields[field].label)}</Text>
             <Text style={{ fontSize: 13, color: header ? colors.text : colors.muted }} numberOfLines={1}>
               {header ? `“${header}”` : t('colm.none')}
               {header && info.samples?.[header] ? <Text style={{ color: colors.muted }}>{`  ·  ${info.samples[header]}`}</Text> : null}
@@ -150,10 +185,10 @@ export function ColumnCheck({
         </View>
       </View>
       <View>
-        {MAIN.map(row)}
+        {spec.main.map(row)}
         {extraShown.map(row)}
       </View>
-      {missing.includes('product_name') ? <Text style={styles.muted}>{t('colm.itemHint')}</Text> : null}
+      {spec.hint && missing.includes(spec.hint.field) ? <Text style={styles.muted}>{t(spec.hint.text)}</Text> : null}
       <PressableScale
         onPress={() => setMore(!more)}
         accessibilityRole="button"

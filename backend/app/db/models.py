@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -100,3 +100,22 @@ class ColumnLayout(Base):
     columns: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
     __table_args__ = (Index("ix_layout_business_signature", "business_id", "signature", unique=True),)
+
+
+class Review(Base):
+    """One customer review or piece of feedback. Who wrote it is never stored: only when, how many stars, what they
+    said and where it came from."""
+    __tablename__ = "reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(30))                    # google, facebook, ... or "upload"
+    external_id: Mapped[str | None] = mapped_column(String(200))       # the platform's own review id, if given
+    dedupe_key: Mapped[str] = mapped_column(String(40))                # the same review is only stored once
+    review_date: Mapped[date] = mapped_column(Date)
+    rating: Mapped[float | None] = mapped_column(Float)                # 1-5 stars
+    text: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    __table_args__ = (
+        Index("ix_reviews_business_key", "business_id", "dedupe_key", unique=True),
+        Index("ix_reviews_business_date", "business_id", "review_date"),
+    )

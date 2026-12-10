@@ -74,3 +74,41 @@ class ImportResponse(BaseModel):
     # Which file column became which field: {fields, confidence, source, headers, unused}. See app/data/columns.py.
     columns: dict | None = None
     notes: list[str] = []
+
+
+# ---------------------------------------------------------------- customer reviews
+class ReviewImportResponse(BaseModel):
+    imported: bool
+    added: int = 0             # new reviews stored
+    already_had: int = 0       # reviews in the file that were stored before (not added twice)
+    summary: dict
+    issues: list[dict]
+    preview_rows: list[dict] = []
+    columns: dict | None = None
+    notes: list[str] = []
+
+
+class ReviewOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    review_date: date
+    rating: float | None
+    text: str | None
+    source: str
+
+
+class ReviewList(BaseModel):
+    total: int
+    items: list[ReviewOut]
+
+
+class ReviewSummary(BaseModel):
+    total: int
+    with_text: int
+    with_rating: int
+    avg_rating: float | None
+    date_min: date | None
+    date_max: date | None
+    stars: dict[int, int]              # 1..5 -> how many reviews (ratings rounded to whole stars)
+    by_source: list[dict]              # [{source, count, avg_rating}]
+    monthly: list[dict]                # last 12 months with reviews: [{month: "2026-11", count, avg_rating}]

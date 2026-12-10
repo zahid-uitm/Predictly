@@ -1,0 +1,150 @@
+"""Customer reviews: upload them from any export, list them, summarise them, clear them."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import JSONResponse
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.api.schemas import ReviewImportResponse, ReviewList, ReviewOut, ReviewSummary
+from app.core.config import get_settings
+from app.data.columns import signature
+from app.data.reviews import REVIEW_FIELDS, ReviewCheck, check_reviews
+from app.data.validation import ValidationResult, read_sales_file
+from app.db.models import Review, User
+from app.db.session import get_db
+from app.services.column_layouts import owner_columns, save_columns, saved_columns
+
+router = APIRouter(prefix="/reviews", tags=["reviews"])
+MAX_ISSUES_RETURNED = 200
+
+
+def _report(check: ReviewCheck) -> ReviewImportResponse:
+    head = check.data.head(10).drop(columns=["dedupe_key"], errors="ignore")
+    return ReviewImportResponse(
+        imported=False, summary=check.summary(),
+        issues=[i.to_dict() for i in check.issues[:MAX_ISSUES_RETURNED]],
+        preview_rows=head.astype(object).where(head.notna(), None).to_dict(orient="records") if check.ok else [],
+        columns=check.mapping, notes=check.notes,
+    )
+
+
+def _store(db: Session, business_id: int, check: ReviewCheck) -> tuple[int, int]:
+    """Add the file's reviews, skipping any this business already has. Returns (added, already_had)."""
+    keys = list(check.data["dedupe_key"])
+    have: set[str] = set()
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        have |= set(db.execute(select(Review.dedupe_key).where(Review.business_id == business_id,
+                                                               Review.dedupe_key.in_(chunk))).scalars())
+    added = 0
+    for r in check.data.itertuples(index=False):
+        if r.dedupe_key in have:
+            continue
+        db.add(Review(
+            business_id=business_id, source=r.platform, external_id=None if r.review_id != r.review_id else r.review_id,
+            dedupe_key=r.dedupe_key, review_date=r.date,
+            rating=None if r.rating != r.rating else float(r.rating),
+            text=None if r.text != r.text else r.text,
+        ))
+        have.add(r.dedupe_key)
+        added += 1
+    return added, len(keys) - added
+
+
+@router.post("/import", response_model=ReviewImportResponse)
+async def import_reviews(
+    file: UploadFile = File(..., description="Reviews CSV from any platform or feedback form"),
+    columns: str | None = Form(None, description='Owner\'s choice of columns as JSON, e.g. {"text": "Ulasan"}'),
+    preview: bool = Query(False, description="Check and preview only; do not store"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"File exceeds {get_settings().max_upload_mb} MB")
+    chosen = owner_columns(columns)
+
+    table = read_sales_file(content)
+    if isinstance(table, ValidationResult):
+        body = ReviewImportResponse(imported=False, summary={"ok": False, "fatal": True, "total_rows": 0,
+                                                             "valid_rows": 0, "rejected_rows": 0, "error_count": 1,
+                                                             "warning_count": 0},
+                                    issues=[i.to_dict() for i in table.issues])
+        return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
+    headers = [str(h) for h in table.frame.columns]
+    sig = signature(headers, kind="reviews")
+    if chosen is not None:
+        check = check_reviews(table, columns=chosen, source="owner")
+    else:
+        saved = saved_columns(db, user.business_id, sig, headers, REVIEW_FIELDS)
+        check = check_reviews(table, columns=saved, source="saved" if saved else "detected")
+
+    body = _report(check)
+    if not check.ok:
+        return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
+    if preview:
+        return body
+    body.added, body.already_had = _store(db, user.business_id, check)
+    save_columns(db, user.business_id, sig, check.mapping["fields"])
+    db.commit()
+    body.imported = True
+    return body
+
+
+@router.get("", response_model=ReviewList)
+def list_reviews(
+    limit: int = Query(20, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Newest first."""
+    where = Review.business_id == user.business_id
+    total = db.execute(select(func.count()).select_from(Review).where(where)).scalar_one()
+    rows = db.execute(select(Review).where(where).order_by(Review.review_date.desc(), Review.id.desc())
+                      .limit(limit).offset(offset)).scalars().all()
+    return ReviewList(total=total, items=[ReviewOut.model_validate(r) for r in rows])
+
+
+@router.get("/summary", response_model=ReviewSummary)
+def review_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.execute(select(Review.review_date, Review.rating, Review.source, Review.text)
+                      .where(Review.business_id == user.business_id)).all()
+    rated = [r.rating for r in rows if r.rating is not None]
+    stars = Counter(min(5, max(1, int(r + 0.5))) for r in rated)
+    by_source: dict[str, list] = defaultdict(list)
+    months: dict[str, list] = defaultdict(list)
+    for r in rows:
+        by_source[r.source].append(r.rating)
+        months[r.review_date.strftime("%Y-%m")].append(r.rating)
+
+    def avg(xs: list) -> float | None:
+        xs = [x for x in xs if x is not None]
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    return ReviewSummary(
+        total=len(rows),
+        with_text=sum(1 for r in rows if r.text),
+        with_rating=len(rated),
+        avg_rating=avg(rated),
+        date_min=min((r.review_date for r in rows), default=None),
+        date_max=max((r.review_date for r in rows), default=None),
+        stars={s: stars.get(s, 0) for s in range(1, 6)},
+        by_source=sorted(({"source": s, "count": len(v), "avg_rating": avg(v)} for s, v in by_source.items()),
+                         key=lambda x: -x["count"]),
+        monthly=[{"month": m, "count": len(v), "avg_rating": avg(v)} for m, v in sorted(months.items())[-12:]],
+    )
+
+
+@router.delete("")
+def clear_reviews(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Remove every review of this business (for starting over after a wrong upload)."""
+    n = db.execute(delete(Review).where(Review.business_id == user.business_id)).rowcount
+    db.commit()
+    return {"deleted": n}

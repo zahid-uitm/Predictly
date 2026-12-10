@@ -12,6 +12,10 @@ All endpoints except `/health`, `/auth/register` and `/auth/login` need `Authori
 | POST | `/datasets/import` | Validate and import a sales CSV from any POS | multipart `file`; optional form field `columns` (JSON `{"date": "Tarikh", ...}`, the owner's choice); `?preview=true` validates only; `mode=replace\|append`; `train=true` queues training. The response's `columns` says which file column became which field (`fields`, `confidence` high/low, `source` detected/saved/owner, `headers`, `unused`, `samples`); `notes` says what was worked out. A successful import remembers the layout for the next file with the same column names |
 | POST | `/datasets/demo` | Replace data with the synthetic demo cafe | flagged as synthetic everywhere |
 | GET | `/datasets` | Import history | |
+| POST | `/reviews/import` | Check and add customer reviews from any CSV (Google, Facebook, delivery apps, feedback forms) | multipart `file`; optional form field `columns` (JSON, fields `date`, `text`, `rating`, `review_id`, `platform`); `?preview=true` checks only. A row needs a date and text or a rating; ratings are converted to 1-5 stars (`4/5`, `8/10`, `★★★★☆`, scores out of 10). Reviewer names are never stored. Reviews already stored are skipped (`added`, `already_had`) |
+| GET | `/reviews` | Reviews, newest first | `limit` (1-200), `offset`; `{total, items}` |
+| GET | `/reviews/summary` | Count, average stars, star spread, by source, by month (last 12) | |
+| DELETE | `/reviews` | Remove all of this business's reviews | `{deleted}` |
 | GET | `/analytics/overview` | KPIs, growth vs previous period, daily series | `days` (1–730) or `start`/`end` |
 | GET | `/analytics/sales` | Trend by day/week/month, weekday profile, categories | `granularity`, `days` |
 | GET | `/analytics/products` | Product ranking | `sort=revenue\|quantity\|growth`, `limit` |

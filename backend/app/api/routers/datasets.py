@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
@@ -13,9 +11,10 @@ from app.core.config import get_settings
 from app.data.synthetic import generate_sales
 from app.data.columns import FIELDS, signature
 from app.data.validation import ValidationResult, read_sales_file, validate_sales, validate_sales_table
-from app.db.models import ColumnLayout, Dataset, User
+from app.db.models import Dataset, User
 from app.db.session import get_db
 from app.services import modeling
+from app.services.column_layouts import owner_columns, save_columns, saved_columns
 from app.services.sales_repo import ImportConflict, store_import
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
@@ -28,37 +27,6 @@ def _maybe_train(db: Session, user: User, background: BackgroundTasks, train: bo
     job = modeling.queue_training(db, user.business_id)
     background.add_task(modeling.run_training_job, job.id)
     return TrainingJobOut.model_validate(job)
-
-
-def _owner_columns(raw: str | None) -> dict[str, str] | None:
-    """The owner's choice of columns, sent as JSON {"date": "Tarikh", ...}; empty choices are left out."""
-    if not raw:
-        return None
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "columns must be a JSON object")
-    if not isinstance(data, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
-                                             for k, v in data.items()):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "columns must map field names to column names")
-    return {k: v for k, v in data.items() if v}
-
-
-def _saved_columns(db: Session, business_id: int, sig: str, headers: list[str]) -> dict[str, str] | None:
-    layout = db.execute(select(ColumnLayout).where(ColumnLayout.business_id == business_id,
-                                                   ColumnLayout.signature == sig)).scalar_one_or_none()
-    if layout and all(c in headers for c in layout.columns.values()) and all(f in FIELDS for f in layout.columns):
-        return dict(layout.columns)
-    return None
-
-
-def _save_columns(db: Session, business_id: int, sig: str, fields: dict[str, str]) -> None:
-    layout = db.execute(select(ColumnLayout).where(ColumnLayout.business_id == business_id,
-                                                   ColumnLayout.signature == sig)).scalar_one_or_none()
-    if layout is None:
-        db.add(ColumnLayout(business_id=business_id, signature=sig, columns=dict(fields)))
-    else:
-        layout.columns = dict(fields)
 
 
 def _report(result: ValidationResult) -> ImportResponse:
@@ -86,7 +54,7 @@ async def import_dataset(
     content = await file.read(limit + 1)
     if len(content) > limit:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"File exceeds {get_settings().max_upload_mb} MB")
-    chosen = _owner_columns(columns)
+    chosen = owner_columns(columns)
 
     table = read_sales_file(content)
     if isinstance(table, ValidationResult):
@@ -96,7 +64,7 @@ async def import_dataset(
     if chosen is not None:
         result = validate_sales_table(table, columns=chosen, source="owner")
     else:
-        saved = _saved_columns(db, user.business_id, sig, headers)
+        saved = saved_columns(db, user.business_id, sig, headers, FIELDS)
         result = validate_sales_table(table, columns=saved, source="saved" if saved else "detected")
 
     body = _report(result)
@@ -109,7 +77,7 @@ async def import_dataset(
     except ImportConflict as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
     # The owner saw these columns before uploading: remember them for the next file from the same POS.
-    _save_columns(db, user.business_id, sig, result.mapping["fields"])
+    save_columns(db, user.business_id, sig, result.mapping["fields"])
     db.commit()
     body.imported = True
     body.dataset = DatasetOut.model_validate(ds)
